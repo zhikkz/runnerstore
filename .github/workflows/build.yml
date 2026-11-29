@@ -145,6 +145,7 @@ jobs:
     # has (installer signing, the Developer Disk Image, the passcode prompt).
     name: Simulator smoke test
     runs-on: xcode-27
+    timeout-minutes: 45
     steps:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -205,6 +206,9 @@ jobs:
           ls "$FW" "$FW/iCTRLRunnerApp.framework" "$FW/iCTRLRunnerApp.framework/Frameworks" || true
       - name: Run the runner inside LiveContainer
         run: packaging/simulator_smoke_test.sh build/sim-app/LiveContainer.app sim-out
+      - name: Shut down simulators
+        if: always()
+        run: xcrun simctl shutdown all || true
       - name: Upload smoke test output
         if: always()
         uses: actions/upload-artifact@v7

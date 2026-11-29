@@ -68,6 +68,12 @@ done
 
 log "Embedding the iCTRL runner ($RUNNER_ID)"
 mv "$XCTEST" "$FW/iCTRLUITests.framework"
+# iCTRL's build gives the .xctest the runner's bundle id. As two separate
+# bundles in Frameworks/ that is a duplicate id, and installd refuses the
+# whole app ("Found bundle ... with the same identifier"). Any unique id does
+# here: ICTRLRunnerSupport.m sets both to LiveContainer's real one in the
+# runner bundle it assembles before launch.
+$PB -c "Set :CFBundleIdentifier $RUNNER_ID.xctest" "$FW/iCTRLUITests.framework/Info.plist"
 if [ -f "$RUNNER/Frameworks/libXCTCompatShim.dylib" ]; then
     mv "$RUNNER/Frameworks/libXCTCompatShim.dylib" "$FW/libXCTCompatShim.dylib"
 fi

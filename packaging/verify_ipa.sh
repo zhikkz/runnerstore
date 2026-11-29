@@ -110,6 +110,25 @@ folder = re.search(r'containerFolderName = "([^"]+)"', swift).group(1)
 check(lcinfo.get("LCDataUUID") == folder and lcinfo["LCContainers"][0]["folderName"] == folder,
       "LCDataUUID matches BuiltInICTRLRunnerAppInfo.containerFolderName")
 check(test.get("CFBundleExecutable") == "iCTRLUITests" and test.get("CFBundlePackageType") == "BNDL", "test bundle Info.plist")
+
+# installd refuses an app with two nested bundles sharing a bundle identifier
+import os
+ids = {}
+for dirpath, dirnames, filenames in os.walk(app):
+    if os.path.splitext(dirpath)[1] in (".app", ".appex", ".framework", ".xctest", ".bundle") and "Info.plist" in filenames:
+        try:
+            bid = load(os.path.join(dirpath, "Info.plist")).get("CFBundleIdentifier")
+        except Exception:
+            continue
+        if bid:
+            ids.setdefault(bid, []).append(os.path.relpath(dirpath, os.path.dirname(app)))
+dupes = {k: v for k, v in ids.items() if len(v) > 1}
+ours = {k: v for k, v in dupes.items() if any("iCTRL" in p for p in v)}
+check(not ours, f"iCTRL bundles have unique bundle identifiers ({sum(len(v) for v in ids.values())} bundles in the app)"
+      + (f": duplicates {ours}" if ours else ""))
+for k, v in dupes.items():
+    if k not in ours:
+        print(f"⚠️ duplicate bundle identifier {k} (not from iCTRL): {v}")
 sys.exit(1 if bad else 0)
 PY
 

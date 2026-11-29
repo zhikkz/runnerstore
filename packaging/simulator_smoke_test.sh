@@ -42,6 +42,14 @@ print(best[1])
 print("simulator: %s, iOS %d.%d" % (best[2], *best[0]), file=sys.stderr)
 ')" || exit 1
 
+LAUNCH_PID=""
+cleanup() {
+    [ -n "$LAUNCH_PID" ] && kill "$LAUNCH_PID" 2>/dev/null
+    # a booted simulator left behind keeps the CI job from finishing
+    xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
 section "boot"
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
@@ -120,6 +128,7 @@ done
 
 xcrun simctl io "$UDID" screenshot "$OUT/simulator.png" >/dev/null 2>&1 || true
 kill "$LAUNCH_PID" 2>/dev/null || true
+LAUNCH_PID=""
 
 section "console (stdout/stderr)"
 tail -n 60 "$OUT/console.log"
@@ -136,7 +145,6 @@ if [ -n "$crashes" ]; then
     for c in $crashes; do cp "$c" "$OUT/"; head -n 80 "$c"; done
 fi
 
-xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
 echo
 if [ "$result" = 0 ]; then
     echo "✅ the built-in iCTRL runner ran inside LiveContainer and answered JSON-RPC"
