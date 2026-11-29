@@ -5,8 +5,8 @@
 在「我的应用」里加了一个专门的 iCTRL 按钮。原来需要分别安装 LiveContainer+SideStore 和
 `iCTRLUITests-Runner.ipa` 两个包，现在一个就够，免费 Apple ID 的 3 个侧载名额少占一个。
 
-> ⚠️ 尚未在真机上验证。代码在 GitHub Actions 上编译打包，runner 能否在 LiveContainer
-> 进程里正常跑起 XCUITest 需要实机测试，见下方「已知限制」。
+> ⚠️ 已在 iOS 模拟器上验证（runner 在 LiveContainer 进程里启动并通过 XCUITest 截图、读取界面树），
+> **尚未在真机上验证**，见下方「验证情况」和「已知限制」。
 
 ## 仓库内容
 
@@ -14,8 +14,8 @@
 |---|---|
 | `LiveContainer/` | LiveContainer 源码，上游 `main@f7965ef`（2026-11-27，即 LiveContainer+SideStore nightly 的构建来源）。`litehook` 子模块已内联。 |
 | `iCTRL/` | iCTRL 源码，上游 `main@bd05371`（2026-11-12，runner 1.98.17），**未改动**，CI 从源码构建。 |
-| `packaging/` | 打包脚本：把 SideStore（LiveContainer 维护的 nightly）和 iCTRL runner 放进 `LiveContainer.app`。 |
-| `.github/workflows/build.yml` | CI：构建 iCTRL、构建 LiveContainer、打包。 |
+| `packaging/` | 打包脚本：把 SideStore（LiveContainer 维护的 nightly）和 iCTRL runner 放进 `LiveContainer.app`；IPA 校验与模拟器冒烟测试。 |
+| `.github/workflows/build.yml` | CI：构建 iCTRL、构建 LiveContainer、打包、校验、模拟器实测。 |
 
 提交历史：第一个提交是两份上游的原样快照，之后的提交是集成改动，
 `git diff 7cdf839 HEAD -- LiveContainer` 就是对 LiveContainer 的全部修改。
@@ -31,6 +31,9 @@
    - `LiveContainer+iCTRL.ipa` —— 不带 SideStore 的版本
    - `iCTRL.ipa` —— iCTRL 配套 App（可选，用于挂载 DDI、管理 runner）
 
+   然后用 `packaging/verify_ipa.sh` 对两个 IPA 做静态检查。
+4. **simulator-test**：在 iOS 模拟器里跑一遍（见下）。
+
 产物在对应 Actions 运行页面的 Artifacts 里。手动运行工作流（Run workflow）并勾选
 `release`，会把这三个 IPA 发布为本仓库的 `nightly` 预发布版，方便在手机上直接下载。
 
@@ -42,7 +45,8 @@
    StikDebug、iCTRL App 或 Mac 上的 Xcode 均可。StikDebug / `iCTRL.ipa` 也可以作为普通访客
    App 装进 LiveContainer 里运行（未验证），这样理论上只需要 1 个侧载名额。
 3. 「我的应用」左上角，SideStore 图标旁边的 **iCTRL 按钮** → 查看 DDI 状态 → **启动 iCTRL Runner**。
-   首次启动依次允许：设备密码（启用 UI 自动化）、通知、本地网络。
+   首次启动依次允许：设备密码（启用 UI 自动化）、通知、本地网络。runner 在通知权限被回答之前不会启动服务；
+   如果没看到通知授权弹窗，再点开一次 LiveContainer 就会出现。
 4. 之后用法与独立 runner 完全一致：`127.0.0.1:8200`，长按 runner 的通知来批准配对、开关远程访问、停止服务。
    `ictrl://start?callback=…` 链接（iCTRL App、Minis 等代理使用）同样会启动内置 runner。
 5. **返回 LiveContainer**：runner 运行时点开 LiveContainer 会显示一个说明页，点「返回 LiveContainer」
@@ -66,11 +70,30 @@
 - **数据**：配对密钥、设置、日志在 LiveContainer 的 `Documents/iCTRLRunner/`。
 - **界面**：`LiveContainerSwiftUI/Views/AppList/LCICTRLRunnerView.swift`（按钮对应的页面），
   `LiveContainerSwiftUI/Models/BuiltInICTRLRunnerAppInfo.swift`；字符串有英文、简体、繁体中文。
+- **IPA 内的 bundle id**：iCTRL 的构建让 `.xctest` 与 runner 用同一个 bundle id，拆成 `Frameworks/` 下两个独立
+  bundle 后 installd 会以「重复的 bundle id」拒装整个 App，所以 IPA 里的测试包改用 `<runner id>.xctest`；
+  运行前组装时再统一成 LiveContainer 的 id。
+
+## 验证情况
+
+每次 CI 都会做：
+
+- **静态检查**（`packaging/verify_ipa.sh`，两个 IPA 都查）：runner 三部分的位置和 Mach-O 类型（dylib、保留 `LC_MAIN`、
+  rpath）、LiveContainer 的 Info.plist 新增项、新代码确实编进了 LiveContainerShared / TweakLoader / LiveContainerSwiftUI、
+  中英文字符串、bundle id 无重复。
+- **模拟器实测**（`packaging/simulator_smoke_test.sh`）：把同一份 LiveContainer 代码和 iCTRL runner 编译成模拟器版本
+  并按同样方式嵌入，安装进 iOS 27.2 模拟器，用和按钮相同的方式（`selected = builtinICTRLRunner`）启动。
+  实测结果：LiveContainer 组装并加载 runner → XCTest 在 LiveContainer 进程里运行 `testStartServer` →
+  testmanagerd 为它开启 UI 自动化会话 → iCTRL 在 `127.0.0.1:8200` 提供服务并退到后台 → 从外部配对成功，
+  `device_info`、**通过 XCUITest 截图**、`page_source`（读到 SpringBoard 的界面树）全部成功。
+  （测试构建里把 iCTRL 等待通知授权的那一处改为最多等 10 秒，因为 CI 上没人点「允许」；发布的 IPA 不改 iCTRL。）
+
+模拟器覆盖不到的：安装器签名、真机的 DDI（模拟器自带 XCTest）、解锁密码提示、真机上的后台存活策略，
+以及点按钮这一步的界面操作（代码路径与内置 SideStore 相同）。
 
 ## 已知限制
 
-- **未经真机验证。** XCUITest 在 LiveContainer 进程里运行时，testmanagerd 看到的是 LiveContainer 这个 App。
-  它与「从主屏幕点开独立 runner」走的是同一条启动路径，但仍需实测；不行的话请把 LiveContainer 弹出的错误和
+- **尚未在真机上验证。** 不行的话请把 LiveContainer 弹出的错误和
   `Documents/iCTRLRunner/Library/Logs/iCTRL/` 下的日志发回来。
 - **runner 运行期间占用 LiveContainer**：无法同时打开 SideStore 或其他访客 App（runner 必须在 LiveContainer
   主进程里才能后台常驻，所以没用多任务模式）。用 SideStore 刷新签名前先停止 runner。
