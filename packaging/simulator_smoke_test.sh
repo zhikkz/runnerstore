@@ -142,7 +142,8 @@ section "system log: LiveContainer / testmanagerd"
 xcrun simctl spawn "$UDID" log show --start "$START" --style compact \
     --predicate 'process == "LiveContainer" OR process == "testmanagerd" OR (eventMessage CONTAINS[c] "ictrl")' \
     >"$OUT/system.log" 2>&1 || true
-grep -E -i 'LCBootstrap|\[LC\]|ictrl|XCT|testmanager|automation|error|fault|crash' "$OUT/system.log" | tail -n 120
+grep -E -i 'LCBootstrap|\[LC\]|ictrl|XCT|testmanager|automation|error|fault|crash' "$OUT/system.log" \
+    | grep -v -E 'kAXPidStatusChangedNotification|compose failure|^\s' | tail -n 120
 
 crashes="$(find ~/Library/Logs/DiagnosticReports -name 'LiveContainer*' -newer "$OUT/console.log" 2>/dev/null)"
 if [ -n "$crashes" ]; then

@@ -171,6 +171,10 @@ jobs:
         working-directory: iCTRL
         run: |
           set -o pipefail
+          # Test build only: iCTRL's setUp waits for the answer to the
+          # notification permission prompt, and nobody taps it on CI.
+          test "$(grep -c '^        semaphore.wait()$' iCTRLUITests/iCTRLUITests.swift)" = 1
+          sed -i '' 's/^        semaphore.wait()$/        _ = semaphore.wait(timeout: .now() + 10)/' iCTRLUITests/iCTRLUITests.swift
           IDEVICE_WITH_SIM=1 bash Scripts/fetch-idevice.sh
           xcodegen generate --quiet
           ./Scripts/stamp-build.sh
