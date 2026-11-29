@@ -116,6 +116,19 @@ lc_dismiss_alerts() {
         sleep 1
     done
 }
+# The runner asks for notification permission on its first start. iOS shows
+# the prompt once LiveContainer is in front and, until someone answers it,
+# LiveContainer is not active (so no runner page) and covered. Answer it the
+# way the README tells users to.
+answer_prompts() {
+    local i
+    for i in 1 2 3; do
+        drv call find_and_tap '{"element_id":"Allow","element_type":"button","bundle_id":"com.apple.springboard","settle":false}' >"$OUT/allow-$i.json" 2>&1
+        rpc_ok "$OUT/allow-$i.json" || return 0
+        note "answered a system permission prompt with Allow"
+        sleep 2
+    done
+}
 
 UDID="$(xcrun simctl list devices available -j | python3 -c '
 import json, re, sys
@@ -228,31 +241,6 @@ print("methods:", len(s.get("methods", s.get("rpc_methods", []))))
     else
         bad "pairing with the runner"
     fi
-
-    # What dyld loads from the runner bundle LiveContainer assembled must still
-    # carry a valid signature. A device rejects an executable whose Info.plist
-    # changed after signing ("code signature invalid"); a simulator does not
-    # check, so codesign checks the files the kernel would see.
-    ASM="$DATA/Library/iCTRLRunner/iCTRLUITests-Runner.app"
-    target="$(readlink "$ASM/iCTRLUITests-Runner")"
-    case "$target" in
-        */Frameworks/iCTRLRunnerApp.framework/iCTRLUITests-Runner) ok "assembled runner: the executable is the installed, signed file" ;;
-        *) bad "assembled runner: the executable is the installed, signed file (it is ${target:-a copy})" ;;
-    esac
-    TB_INSTALLED="$(xcrun simctl get_app_container "$UDID" "$BID")/Frameworks/iCTRLUITests.framework"
-    if diff -r "$TB_INSTALLED" "$ASM/PlugIns/iCTRLUITests.xctest" >"$OUT/test-bundle.diff" 2>&1; then
-        ok "assembled runner: the test bundle is an unchanged copy"
-    else
-        bad "assembled runner: the test bundle is an unchanged copy"; head -n 10 "$OUT/test-bundle.diff"
-    fi
-    for f in "$ASM/iCTRLUITests-Runner" "$ASM/PlugIns/iCTRLUITests.xctest/iCTRLUITests"; do
-        real="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$f")"
-        if codesign --verify --verbose=1 "$real" >"$OUT/codesign.txt" 2>&1; then
-            ok "signature valid where dyld loads it: ${f#"$ASM"/}"
-        else
-            bad "signature valid where dyld loads it: ${f#"$ASM"/}"; cat "$OUT/codesign.txt"
-        fi
-    done
 else
     bad "the runner never answered on :$PORT"
 fi
@@ -294,6 +282,7 @@ fi
 if [ "$runner_up" = 1 ] && [ "$DRIVER" = 1 ]; then
     section "3. the runner page in LiveContainer"
     sleep 2
+    answer_prompts
     lc_tree "$OUT/overlay-tree.json"
     if grep -q -F "iCTRL Runner is running" "$OUT/overlay-tree.json" && grep -q -F "Back to LiveContainer" "$OUT/overlay-tree.json"; then
         ok "LiveContainer shows the runner page (accessibility tree)"
@@ -329,6 +318,7 @@ if [ "$runner_up" = 1 ] && [ "$DRIVER" = 1 ]; then
     shown=0
     for _ in 1 2 3 4 5; do
         sleep 2
+        answer_prompts
         lc_find "Back to LiveContainer" button && { shown=1; break; }
     done
     if [ "$shown" = 1 ]; then ok "reopening LiveContainer shows the runner page again"; else bad "reopening LiveContainer shows the runner page again"; fi
@@ -372,6 +362,7 @@ if [ "$DRIVER" = 1 ]; then
         xcrun simctl launch "$UDID" "$BID" >/dev/null
         for _ in $(seq 1 10); do sleep 2; lc_find "iCTRL Runner" button && break; done
     fi
+    answer_prompts
     lc_dismiss_alerts
     lc_tree "$OUT/my-apps-tree.json"
     if lc_tap "iCTRL Runner" '"element_type":"button"'; then
@@ -417,6 +408,35 @@ if [ "$DRIVER" = 1 ]; then
         bad "the iCTRL button is in My Apps"
         head -c 2500 "$OUT/my-apps-tree.json"; echo
     fi
+fi
+
+# ── signatures ──────────────────────────────────────────────────────────────
+section "signatures in the runner bundle LiveContainer assembled"
+# What dyld loads from the runner bundle LiveContainer assembled must still
+# carry a valid signature. A device rejects an executable whose Info.plist
+# changed after signing ("code signature invalid"); a simulator does not
+# check, so codesign checks the files the kernel would see.
+ASM="$DATA/Library/iCTRLRunner/iCTRLUITests-Runner.app"
+if [ "$runner_up" = 1 ]; then
+    target="$(readlink "$ASM/iCTRLUITests-Runner")"
+    case "$target" in
+        */Frameworks/iCTRLRunnerApp.framework/iCTRLUITests-Runner) ok "assembled runner: the executable is the installed, signed file" ;;
+        *) bad "assembled runner: the executable is the installed, signed file (it is ${target:-a copy})" ;;
+    esac
+    TB_INSTALLED="$(xcrun simctl get_app_container "$UDID" "$BID")/Frameworks/iCTRLUITests.framework"
+    if diff -r "$TB_INSTALLED" "$ASM/PlugIns/iCTRLUITests.xctest" >"$OUT/test-bundle.diff" 2>&1; then
+        ok "assembled runner: the test bundle is an unchanged copy"
+    else
+        bad "assembled runner: the test bundle is an unchanged copy"; head -n 10 "$OUT/test-bundle.diff"
+    fi
+    for f in "$ASM/iCTRLUITests-Runner" "$ASM/PlugIns/iCTRLUITests.xctest/iCTRLUITests"; do
+        real="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$f")"
+        if codesign --verify --verbose=1 "$real" >"$OUT/codesign.txt" 2>&1; then
+            ok "signature valid where dyld loads it: ${f#"$ASM"/}"
+        else
+            bad "signature valid where dyld loads it: ${f#"$ASM"/}"; cat "$OUT/codesign.txt"
+        fi
+    done
 fi
 
 # ── logs ─────────────────────────────────────────────────────────────────────
