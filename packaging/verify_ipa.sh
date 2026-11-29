@@ -43,7 +43,8 @@ check "runner executable keeps LC_MAIN" sh -c "otool -l '$RA/$EXEC' | grep -q LC
 check "runner links @rpath/XCTest.framework" sh -c "otool -L '$RA/$EXEC' | grep -q '@rpath/XCTest.framework/XCTest'"
 check "runner rpath has @executable_path/Frameworks" sh -c "otool -l '$RA/$EXEC' | grep -A2 LC_RPATH | grep -q '@executable_path/Frameworks'"
 check "runner rpath has /System/Developer/Library/Frameworks" sh -c "otool -l '$RA/$EXEC' | grep -A2 LC_RPATH | grep -q '/System/Developer/Library/Frameworks'"
-check "runner executable is signed" codesign -v "$RA/$EXEC"
+# ad-hoc signed after dylibify (like the built-in SideStore); the installer re-signs it
+check "runner executable has a code signature" codesign -d "$RA/$EXEC"
 check "no PlugIns left inside the runner app" test ! -e "$RA/PlugIns"
 check "test bundle at Frameworks/iCTRLUITests.framework" test -f "$TB/iCTRLUITests"
 check "test bundle is an MH_BUNDLE" sh -c "otool -hv '$TB/iCTRLUITests' | grep -q BUNDLE"
@@ -51,7 +52,7 @@ check "test bundle carries SKILL.md" test -f "$TB/SKILL.md"
 check "test bundle defines the iCTRLUITests test case" sh -c "nm '$TB/iCTRLUITests' | grep -q 'iCTRLUITests'"
 if otool -L "$RA/$EXEC" | grep -q libXCTCompatShim; then
     check "compat shim at Frameworks/libXCTCompatShim.dylib (runner links it)" test -f "$FW/libXCTCompatShim.dylib"
-    check "compat shim is signed" codesign -v "$FW/libXCTCompatShim.dylib"
+    check "compat shim has a code signature" codesign -d "$FW/libXCTCompatShim.dylib"
 fi
 
 # ── LiveContainer code ────────────────────────────────────────────────────

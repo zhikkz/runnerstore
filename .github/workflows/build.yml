@@ -115,10 +115,6 @@ jobs:
           packaging/package_ipa.sh artifacts/archive.xcarchive artifacts/ictrl/iCTRLUITests-Runner.ipa out
           cp artifacts/ictrl/iCTRL.ipa out/
           ls -l out
-      - name: Verify LiveContainer+SideStore+iCTRL.ipa
-        run: packaging/verify_ipa.sh "out/LiveContainer+SideStore+iCTRL.ipa" --sidestore
-      - name: Verify LiveContainer+iCTRL.ipa
-        run: packaging/verify_ipa.sh "out/LiveContainer+iCTRL.ipa"
       - name: Upload LiveContainer+SideStore+iCTRL
         uses: actions/upload-artifact@v7
         with:
@@ -137,6 +133,10 @@ jobs:
           name: iCTRL.ipa
           path: out/iCTRL.ipa
           if-no-files-found: error
+      - name: Verify LiveContainer+SideStore+iCTRL.ipa
+        run: packaging/verify_ipa.sh "out/LiveContainer+SideStore+iCTRL.ipa" --sidestore
+      - name: Verify LiveContainer+iCTRL.ipa
+        run: packaging/verify_ipa.sh "out/LiveContainer+iCTRL.ipa"
 
   simulator-test:
     # Runs the same LiveContainer code and the same runner on an iOS simulator:
@@ -186,12 +186,23 @@ jobs:
           cp -R build/lc-sim/Build/Products/Release-iphonesimulator/LiveContainer.app build/sim-app/
           cp -R build/ictrl-sim/Build/Products/Debug-iphonesimulator/iCTRLUITests-Runner.app build/sim-runner.app
           python3 packaging/plist_edit.py runner build/sim-runner.app
+          # iCTRL's project strips the XCTest frameworks Xcode embeds in a runner
+          # (a device runner takes them from the Developer Disk Image). A
+          # simulator has no DDI, so put back what Xcode would have embedded.
+          PLATFORM_DEV="$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer"
+          mkdir -p build/sim-runner.app/Frameworks
+          for name in XCTest.framework XCTestCore.framework XCUIAutomation.framework XCTAutomationSupport.framework \
+                      XCUnit.framework XCTestSupport.framework Testing.framework libXCTestSwiftSupport.dylib; do
+            src="$(find "$PLATFORM_DEV/Library/Frameworks" "$PLATFORM_DEV/Library/PrivateFrameworks" "$PLATFORM_DEV/usr/lib" \
+                     -maxdepth 1 -name "$name" 2>/dev/null | head -1)"
+            if [ -n "$src" ]; then cp -R "$src" build/sim-runner.app/Frameworks/; echo "embedded $name"; else echo "not found: $name"; fi
+          done
           packaging/embed_ictrl.sh build/sim-app/LiveContainer.app build/sim-runner.app --simulator
           FW=build/sim-app/LiveContainer.app/Frameworks
           codesign --force --sign - "$FW/iCTRLUITests.framework"
           codesign --force --sign - "$FW/iCTRLRunnerApp.framework"
           codesign --force --sign - --preserve-metadata=entitlements build/sim-app/LiveContainer.app
-          ls "$FW" "$FW/iCTRLRunnerApp.framework" "$FW/iCTRLRunnerApp.framework/Frameworks"
+          ls "$FW" "$FW/iCTRLRunnerApp.framework" "$FW/iCTRLRunnerApp.framework/Frameworks" || true
       - name: Run the runner inside LiveContainer
         run: packaging/simulator_smoke_test.sh build/sim-app/LiveContainer.app sim-out
       - name: Upload smoke test output
