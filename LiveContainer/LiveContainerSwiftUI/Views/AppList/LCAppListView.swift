@@ -72,7 +72,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var isNavigationActive = false
     
     @State private var helpPresent = false
-    
+    @State private var ictrlRunnerViewPresent = false
+
     @State private var customSortViewPresent = false
     
     @EnvironmentObject private var sharedModel : SharedModel
@@ -247,10 +248,26 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                             helpPresent = true
                         }
                     }
-                    
+
 
                 }
-                
+                ToolbarItem(placement: .topBarLeading) {
+                    // dedicated button for the built-in iCTRL runner
+                    if UserDefaults.ictrlRunnerExist() {
+                        Button {
+                            ictrlRunnerViewPresent = true
+                        } label: {
+                            if let icon = BuiltInICTRLRunnerAppInfo.shared.iconIsDarkIcon(darkModeIcon) {
+                                IconImageView(icon: icon)
+                                    .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+                            } else {
+                                Label("iCTRL Runner", systemImage: "dot.radiowaves.left.and.right")
+                            }
+                        }
+                        .accessibilityLabel("iCTRL Runner")
+                    }
+                }
+
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("lc.appList.openLink".loc, systemImage: "link", action: {
                         Task { await onOpenWebViewTapped() }
@@ -391,6 +408,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         .sheet(isPresented: $helpPresent) {
             LCHelpView(isPresent: $helpPresent)
+        }
+        .sheet(isPresented: $ictrlRunnerViewPresent) {
+            LCICTRLRunnerView(isPresent: $ictrlRunnerViewPresent) {
+                Task { await startICTRLRunner() }
+            }
         }
         .sheet(isPresented: $customSortViewPresent) {
             LCCustomSortView()
@@ -982,8 +1004,21 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
     
+    func startICTRLRunner(urlStr: String? = nil) async {
+        do {
+            try await LCUtils.openICTRLRunner(delegate: self, urlStr: urlStr)
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
+        }
+    }
+
     func launchAppWithBundleId(bundleId : String, container : String?, urlStr: String? = nil, forceJIT: Bool? = nil) async {
         if bundleId == "" {
+            return
+        }
+        if bundleId == BuiltInICTRLRunnerAppInfo.launchName && UserDefaults.ictrlRunnerExist() {
+            await startICTRLRunner(urlStr: urlStr)
             return
         }
         var appFound : LCAppModel? = nil
@@ -1170,6 +1205,15 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         if url.scheme == "sidestore" && UserDefaults.sideStoreExist() {
             UserDefaults.standard.setValue(url.absoluteString, forKey: "launchAppUrlScheme")
             LCUtils.openSideStore(delegate: self)
+            return
+        }
+
+        // ictrl://start?callback=... (iCTRL app, agents) starts the built-in runner and hands it the URL.
+        // ictrl://stop has nothing to stop while LiveContainer itself is in front.
+        if url.scheme?.lowercased() == "ictrl" && UserDefaults.ictrlRunnerExist() {
+            if url.host?.lowercased() != "stop" {
+                Task { await startICTRLRunner(urlStr: url.absoluteString) }
+            }
             return
         }
         

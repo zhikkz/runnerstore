@@ -51,6 +51,7 @@ uint32_t dyld_get_sdk_version(const struct mach_header* mh);
 
 @interface NSUserDefaults(LiveContainer)
 + (bool)sideStoreExist;
++ (bool)ictrlRunnerExist;
 @end
 
 @interface LCP12CertHelper : NSObject

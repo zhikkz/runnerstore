@@ -188,6 +188,11 @@ extension LCAppInfo {
                 container.resolvedContainerURL = LCPath.docPath.appendingPathComponent("SideStore")
                 return [container]
             }
+            if self is BuiltInICTRLRunnerAppInfo {
+                let container = LCContainer(folderName: BuiltInICTRLRunnerAppInfo.containerFolderName, name: "iCTRL Runner", isShared: false)
+                container.resolvedContainerURL = LCPath.docPath.appendingPathComponent("iCTRLRunner")
+                return [container]
+            }
             
             var upgrade = false
             // upgrade

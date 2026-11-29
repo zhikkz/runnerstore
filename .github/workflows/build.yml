@@ -1,0 +1,175 @@
+name: Build LiveContainer+SideStore+iCTRL
+
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish the IPAs as this repository's "nightly" pre-release
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE_VERSION: '27.2'
+
+jobs:
+  ictrl:
+    name: iCTRL runner (from source)
+    runs-on: xcode-27
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build iCTRL (make ipa UNSIGNED=1)
+        working-directory: iCTRL
+        run: |
+          set -o pipefail
+          make ipa UNSIGNED=1 2>&1 | tee "$RUNNER_TEMP/ictrl-build.log"
+          ls -l release
+      - name: Upload iCTRL IPAs
+        uses: actions/upload-artifact@v7
+        with:
+          name: iCTRL-ipas
+          path: |
+            iCTRL/release/iCTRLUITests-Runner.ipa
+            iCTRL/release/iCTRL.ipa
+          if-no-files-found: error
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ictrl-build-log
+          path: ${{ runner.temp }}/ictrl-build.log
+
+  livecontainer:
+    name: LiveContainer (archive)
+    runs-on: xcode-27
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Prepare Dependencies
+        working-directory: LiveContainer
+        run: sh .github/prepare_dependencies.sh
+      - name: Archive
+        working-directory: LiveContainer
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -archivePath "$GITHUB_WORKSPACE/build/archive" \
+            -scheme LiveContainer \
+            -project LiveContainer.xcodeproj \
+            -sdk iphoneos -arch arm64 -configuration Release \
+            2>&1 | tee "$RUNNER_TEMP/livecontainer-build.log" | xcbeautify --renderer github-actions
+      - name: Tar archive
+        run: tar -C build -cf archive.xcarchive.tar archive.xcarchive
+      - name: Upload archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: LiveContainer-xcarchive
+          path: archive.xcarchive.tar
+          if-no-files-found: error
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: livecontainer-build-log
+          path: ${{ runner.temp }}/livecontainer-build.log
+
+  package:
+    name: Package IPAs
+    needs: [ictrl, livecontainer]
+    runs-on: xcode-27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Download LiveContainer archive
+        uses: actions/download-artifact@v8
+        with:
+          name: LiveContainer-xcarchive
+          path: artifacts
+      - name: Download iCTRL IPAs
+        uses: actions/download-artifact@v8
+        with:
+          name: iCTRL-ipas
+          path: artifacts/ictrl
+      - name: Package
+        run: |
+          tar -C artifacts -xf artifacts/archive.xcarchive.tar
+          packaging/package_ipa.sh artifacts/archive.xcarchive artifacts/ictrl/iCTRLUITests-Runner.ipa out
+          cp artifacts/ictrl/iCTRL.ipa out/
+          ls -l out
+      - name: Upload LiveContainer+SideStore+iCTRL
+        uses: actions/upload-artifact@v7
+        with:
+          name: LiveContainer+SideStore+iCTRL.ipa
+          path: out/LiveContainer+SideStore+iCTRL.ipa
+          if-no-files-found: error
+      - name: Upload LiveContainer+iCTRL
+        uses: actions/upload-artifact@v7
+        with:
+          name: LiveContainer+iCTRL.ipa
+          path: out/LiveContainer+iCTRL.ipa
+          if-no-files-found: error
+      - name: Upload iCTRL companion app
+        uses: actions/upload-artifact@v7
+        with:
+          name: iCTRL.ipa
+          path: out/iCTRL.ipa
+          if-no-files-found: error
+
+  release:
+    name: Nightly pre-release (manual)
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    needs: [package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-nightly
+      cancel-in-progress: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Download IPAs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*.ipa'
+          merge-multiple: true
+          path: out
+      - name: Publish nightly
+        uses: andelf/nightly-release@5834076edc55cc05975561c9722043f072ac5c26
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          prerelease: true
+          body: |
+            LiveContainer (nightly source) + built-in SideStore + built-in iCTRL runner.
+
+            **Commit:** [${{ github.sha }}](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
+
+            - `LiveContainer+SideStore+iCTRL.ipa`: LiveContainer, SideStore and the iCTRL runner in one app
+            - `LiveContainer+iCTRL.ipa`: the same without SideStore
+            - `iCTRL.ipa`: the optional iCTRL companion app (DDI mounting, runner management)
+
+            Built by [this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+          files: |
+            out/LiveContainer+SideStore+iCTRL.ipa
+            out/LiveContainer+iCTRL.ipa
+            out/iCTRL.ipa

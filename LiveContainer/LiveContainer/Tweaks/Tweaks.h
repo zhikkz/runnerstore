@@ -19,6 +19,12 @@ void IDFVHookInit(NSUUID* uuid);
 void NSExtensionGuestHooksInit(NSURL *appURL, NSURL *containerURL);
 void GuestExtensionHooksInit(void);
 
+// Built-in iCTRL runner (ICTRLRunnerSupport.m)
+extern NSString* const LCICTRLRunnerSelectedName;
+NSString* LCICTRLRunnerBundlePath(NSString* hostAppPath);
+NSString* LCICTRLRunnerPrepareBundle(NSString* hostAppPath, NSString* bundleId, NSString** errorOut);
+NSString* LCICTRLRunnerCheckDeveloperDiskImage(void);
+
 @interface NSBundle(LiveContainer)
 - (instancetype)initWithPathForMainBundle:(NSString *)path;
 @end

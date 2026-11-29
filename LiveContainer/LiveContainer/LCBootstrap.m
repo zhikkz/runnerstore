@@ -33,6 +33,8 @@ bool isLiveProcess = false;
 bool isSharedBundle = false;
 bool isSideStore = false;
 bool sideStoreExist = false;
+bool isICTRLRunner = false;
+bool ictrlRunnerExist = false;
 
 @implementation NSUserDefaults(LiveContainer)
 + (instancetype)lcUserDefaults {
@@ -72,6 +74,12 @@ bool sideStoreExist = false;
 }
 + (bool)sideStoreExist {
     return sideStoreExist;
+}
++ (bool)isICTRLRunner {
+    return isICTRLRunner;
+}
++ (bool)ictrlRunnerExist {
+    return ictrlRunnerExist;
 }
 
 + (NSString*)lcGuestAppId {
@@ -329,12 +337,42 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     return nil;
 }
 
+// LiveContainer.app, also when running inside LiveProcess.appex
+static NSString* LCHostAppBundlePath(void) {
+    NSString *path = lcMainBundle.bundlePath;
+    if([path hasSuffix:@"PlugIns/LiveProcess.appex"]) {
+        path = path.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+    }
+    return path;
+}
+
+// The identifier this process was installed under, as doUseLCBundleId computes it
+static NSString* LCRealBundleIdentifier(void) {
+    NSString *bundleId = nil;
+    CFErrorRef error = NULL;
+    void* taskSelf = SecTaskCreateFromSelf(NULL);
+    if(taskSelf) {
+        CFTypeRef value = SecTaskCopyValueForEntitlement(taskSelf, CFSTR("application-identifier"), &error);
+        CFRelease(taskSelf);
+        if(value) {
+            NSString *entStr = (__bridge NSString *)value;
+            NSRange dotRange = [entStr rangeOfString:@"."];
+            if(dotRange.location != NSNotFound) {
+                bundleId = [entStr substringFromIndex:dotRange.location + 1];
+            }
+            CFRelease(value);
+        }
+    }
+    return bundleId.length ? bundleId : lcMainBundle.bundleIdentifier;
+}
+
 static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContainer, int argc, char *argv[]) {
     NSString *appError = nil;
     if([[lcUserDefaults objectForKey:@"LCWaitForDebugger"] boolValue]) {
         sleep(100);
     }
-    if (!LCSharedUtils.certificatePassword && !isSideStore) {
+    // the built-in iCTRL runner is signed together with LiveContainer, like the built-in SideStore
+    if (!LCSharedUtils.certificatePassword && !isSideStore && !isICTRLRunner) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
             return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate from SideStore\" / \"Import Certificate\"";
@@ -356,7 +394,17 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSURL *appGroupFolder = nil;
     
     NSString *bundlePath = 0;
-    if(!isSideStore) {
+    if(isICTRLRunner) {
+        NSString *prepareError = nil;
+        bundlePath = LCICTRLRunnerPrepareBundle(LCHostAppBundlePath(), LCRealBundleIdentifier(), &prepareError);
+        if(!bundlePath) {
+            return prepareError;
+        }
+        NSString *ddiError = LCICTRLRunnerCheckDeveloperDiskImage();
+        if(ddiError) {
+            return ddiError;
+        }
+    } else if(!isSideStore) {
         bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", docPath, selectedApp];
     } else if (isLiveProcess) {
         bundlePath = [[NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
@@ -505,6 +553,10 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         } else {
             newHomePath = [docPath stringByAppendingPathComponent:@"SideStore"];
         }
+    } else if (isICTRLRunner) {
+        // keys, settings and logs of the runner live here, like Documents/SideStore
+        newHomePath = [docPath stringByAppendingPathComponent:@"iCTRLRunner"];
+        [fm createDirectoryAtPath:newHomePath withIntermediateDirectories:YES attributes:nil error:nil];
     } else if (bookmarkURL) {
         newHomePath = bookmarkURL.path;
     } else if(isSharedBundle) {
@@ -595,7 +647,8 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if ([guestAppInfo[@"helperProcessesSupport"] boolValue]) {
         NSExtensionGuestHooksInit(appBundle.bundleURL, [NSURL fileURLWithPath:newHomePath isDirectory:YES]);
     }
-    if(!isSideStore) {
+    // the runner uses neither app groups nor the keychain; keep it as light as the built-in SideStore
+    if(!isSideStore && !isICTRLRunner) {
         SecItemGuestHooksInit();
         NSFMGuestHooksInit();
         initDead10ccFix();
@@ -689,7 +742,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         }
     }
     
-    if(isSideStore) {
+    if(isSideStore || isICTRLRunner) {
+        // TweakLoader carries LiveContainer's guest hooks (URL routing, notifications, ...)
+        // dontInjectTweakLoader in LCAppInfo.plist keeps it from loading user tweaks
         tweakLoaderLoaded = true;
         dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
     }
@@ -823,8 +878,24 @@ int LiveContainerMain(int argc, char *argv[]) {
     } else {
         sideStoreExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"]];
     }
+    ictrlRunnerExist = [NSFileManager.defaultManager fileExistsAtPath:[LCICTRLRunnerBundlePath(LCHostAppBundlePath()) stringByAppendingPathComponent:@"LCAppInfo.plist"]];
 
-    if([lcUserDefaults boolForKey:@"LCOpenSideStore"] || [selectedApp isEqualToString:@"builtinSideStore"]) {
+    if([selectedApp isEqualToString:LCICTRLRunnerSelectedName]) {
+        if(ictrlRunnerExist && !isLiveProcess) {
+            // an explicit request for the runner wins over "Open SideStore"
+            isICTRLRunner = true;
+        } else {
+            selectedApp = nil;
+            [lcUserDefaults removeObjectForKey:@"selected"];
+            [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+            [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
+            if(!ictrlRunnerExist) {
+                [lcUserDefaults setObject:@"This LiveContainer build does not include the iCTRL runner." forKey:@"error"];
+            }
+        }
+    }
+
+    if(!isICTRLRunner && ([lcUserDefaults boolForKey:@"LCOpenSideStore"] || [selectedApp isEqualToString:@"builtinSideStore"])) {
         if(sideStoreExist) {
             isSideStore = true;
         } else {
@@ -832,7 +903,7 @@ int LiveContainerMain(int argc, char *argv[]) {
         }
     }
     
-    if(selectedApp && !isSideStore && !selectedContainer) {
+    if(selectedApp && !isSideStore && !isICTRLRunner && !selectedContainer) {
         selectedContainer = [LCSharedUtils findDefaultContainerWithBundleId:selectedApp];
     }
     NSString* runningLC = [LCSharedUtils getContainerUsingLCSchemeWithFolderName:selectedContainer];

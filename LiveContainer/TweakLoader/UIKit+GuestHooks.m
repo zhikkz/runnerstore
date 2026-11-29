@@ -270,6 +270,38 @@ void LCOpenSideStoreURL(NSURL* sidestoreUrl) {
     
 }
 
+// ictrl:// arrived while another guest app owns this LiveContainer: offer to switch to the built-in iCTRL runner
+void LCOpenICTRLRunnerURL(NSURL* ictrlUrl) {
+    void (^launchRunner)(void) = ^{
+        [NSUserDefaults.lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
+        [NSUserDefaults.lcUserDefaults setObject:ictrlUrl.absoluteString forKey:@"launchAppUrlScheme"];
+        [NSUserDefaults.lcUserDefaults setObject:@"builtinICTRLRunner" forKey:@"selected"];
+        [NSUserDefaults.lcUserDefaults removeObjectForKey:@"selectedContainer"];
+        [NSClassFromString(@"LCSharedUtils") launchToGuestAppWithClassicMode:0];
+    };
+    if ([NSUserDefaults.lcUserDefaults boolForKey:@"LCSwitchAppWithoutAsking"]) {
+        launchRunner();
+        return;
+    }
+    NSString *message = [@"lc.guestTweak.appSwitchTip %@" localizeWithFormat:@"iCTRL Runner"];
+    UIWindow *window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LiveContainer" message:message preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction* okAction = [UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * action) {
+        launchRunner();
+    }];
+    [alert addAction:okAction];
+    UIAlertAction* cancelAction = [UIAlertAction actionWithTitle:@"lc.common.cancel".loc style:UIAlertActionStyleCancel handler:^(UIAlertAction * action) {
+        window.windowScene = nil;
+    }];
+    [alert addAction:cancelAction];
+    window.rootViewController = [UIViewController new];
+    window.windowLevel = UIApplication.sharedApplication.windows.lastObject.windowLevel + 1;
+    window.windowScene = (id)UIApplication.sharedApplication.connectedScenes.anyObject;
+    [window makeKeyAndVisible];
+    [window.rootViewController presentViewController:alert animated:YES completion:nil];
+    objc_setAssociatedObject(alert, @"window", window, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 void authenticateUser(void (^completion)(BOOL success, NSError *error)) {
     LAContext *context = [[LAContext alloc] init];
     NSError *error = nil;
@@ -417,6 +449,18 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
         return LCControlAppURLHandlingPassThrough;
     }
 
+    // ictrl:// belongs to the built-in iCTRL runner: hand it over if it is the guest, otherwise offer to switch to it
+    if([url.scheme.lowercaseString isEqualToString:@"ictrl"] && NSUserDefaults.ictrlRunnerExist) {
+        if(NSUserDefaults.isICTRLRunner) {
+            return LCControlAppURLHandlingPassThrough;
+        }
+        // nothing to stop when the runner is not the one running
+        if(![url.host.lowercaseString isEqualToString:@"stop"]) {
+            LCOpenICTRLRunnerURL(url);
+        }
+        return LCControlAppURLHandlingStop;
+    }
+
     // pass through sidestore urls
     if(NSUserDefaults.isSideStore && ![url.scheme isEqualToString:@"livecontainer"]) {
         return LCControlAppURLHandlingPassThrough;
@@ -467,7 +511,8 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
         }
         // current bundlename and container folder name matches OR sidestore is running and we are launching builtinSideStore
         if (([bundleName isEqualToString:NSBundle.mainBundle.bundlePath.lastPathComponent] && [containerId isEqualToString:containerFolderName]) ||
-            (NSUserDefaults.isSideStore && [bundleName isEqualToString:@"builtinSideStore"])) {
+            (NSUserDefaults.isSideStore && [bundleName isEqualToString:@"builtinSideStore"]) ||
+            (NSUserDefaults.isICTRLRunner && [bundleName isEqualToString:@"builtinICTRLRunner"])) {
             if(openUrl) {
                 if([openUrl hasPrefix:@"file:"]) {
                     resolveLaunchExtensionFileBookmark();
@@ -480,6 +525,10 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
         } else {
             if([bundleName isEqualToString:@"builtinSideStore"]) {
                 LCShowSwitchAppConfirmation(url, @"SideStore", NO);
+                return LCControlAppURLHandlingStop;
+            }
+            if([bundleName isEqualToString:@"builtinICTRLRunner"]) {
+                LCShowSwitchAppConfirmation(url, @"iCTRL Runner", NO);
                 return LCControlAppURLHandlingStop;
             }
             handleLiveContainerLaunch(bundleName, containerFolderName, url);

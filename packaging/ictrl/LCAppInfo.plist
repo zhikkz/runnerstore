@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LiveContainer app info for the built-in iCTRL runner
+  (Frameworks/iCTRLRunnerApp.framework/LCAppInfo.plist).
+
+  Like the built-in SideStore it is signed together with LiveContainer, so
+  LiveContainer neither patches (LCPatchRevision) nor signs (dontSign) it.
+  doUseLCBundleId makes the runner report LiveContainer's real bundle id;
+  LCOrignalBundleIdentifier (filled in by package_ipa.sh) keeps its own
+  preferences domain. MultitaskSpecified = 1 means "never multitask": the
+  runner must stay in LiveContainer's process to keep running in the
+  background. LCDataUUID must match BuiltInICTRLRunnerAppInfo.containerFolderName.
+-->
+<plist version="1.0">
+<dict>
+	<key>LCContainers</key>
+	<array>
+		<dict>
+			<key>folderName</key>
+			<string>5D0C7E2A-1C7A-4B1E-9C3A-1C7A0000C7A1</string>
+			<key>isolateAppGroup</key>
+			<false/>
+			<key>name</key>
+			<string>iCTRL Runner</string>
+		</dict>
+	</array>
+	<key>LCDataUUID</key>
+	<string>5D0C7E2A-1C7A-4B1E-9C3A-1C7A0000C7A1</string>
+	<key>LCOrignalBundleIdentifier</key>
+	<string>com.openminis.ictrl.uitests.xctrunner</string>
+	<key>LCPatchRevision</key>
+	<integer>99999</integer>
+	<key>MultitaskSpecified</key>
+	<integer>1</integer>
+	<key>doUseLCBundleId</key>
+	<true/>
+	<key>dontInjectTweakLoader</key>
+	<true/>
+	<key>dontLoadTweakLoader</key>
+	<true/>
+	<key>dontSign</key>
+	<true/>
+	<key>fixLocalNotification</key>
+	<true/>
+	<key>is32bit</key>
+	<false/>
+</dict>
+</plist>

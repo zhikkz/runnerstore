@@ -1,0 +1,185 @@
+//
+//  ICTRLRunnerSupport.m
+//  LiveContainer
+//
+//  Built-in iCTRL runner (https://github.com/OpenMinis/iCTRL).
+//
+//  The iCTRL automation engine is an XCUITest runner: Xcode's prebuilt
+//  XCTRunner stub plus a test bundle (iCTRLUITests.xctest) in its PlugIns
+//  folder. LiveContainer runs it like the built-in SideStore: in its own
+//  process, as a guest whose main() is called by LCBootstrap.
+//
+//  The IPA ships the runner in three pieces, all directly in
+//  LiveContainer.app/Frameworks so that every installer (SideStore, AltStore,
+//  iLoader, Sideloadly, ...) signs them with the same certificate as
+//  LiveContainer itself:
+//
+//    Frameworks/iCTRLRunnerApp.framework   the runner app (stub dylibified)
+//    Frameworks/iCTRLUITests.framework     the .xctest bundle, renamed
+//    Frameworks/libXCTCompatShim.dylib     iCTRL's compat shim for old XCTest
+//
+//  Many signers never sign a nested .xctest, which makes a runner crash at
+//  launch, so the test bundle is not shipped in its natural place. Before
+//  each launch the pieces are copied (once per build) into a writable
+//  runner bundle with the layout XCTest expects:
+//
+//    <LC home>/Library/iCTRLRunner/iCTRLUITests-Runner.app/
+//        iCTRLUITests-Runner, Info.plist, LCAppInfo.plist, icons
+//        Frameworks/libXCTCompatShim.dylib
+//        PlugIns/iCTRLUITests.xctest/
+//
+//  Copying keeps every embedded code signature intact. Both Info.plists get
+//  LiveContainer's real bundle identifier, so whatever XCTest, testmanagerd,
+//  UserNotifications or LaunchServices ask about "this app" matches the
+//  process that is actually running.
+//
+
+#import <Foundation/Foundation.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#import "utils.h"
+#import "Tweaks.h"
+
+NSString* const LCICTRLRunnerSelectedName = @"builtinICTRLRunner";
+static NSString* const kRunnerAppFramework = @"iCTRLRunnerApp.framework";
+static NSString* const kRunnerTestFramework = @"iCTRLUITests.framework";
+static NSString* const kRunnerCompatShim = @"libXCTCompatShim.dylib";
+
+static NSString* LCICTRLFileStamp(NSString* path) {
+    struct stat st;
+    if (stat(path.fileSystemRepresentation, &st) != 0) {
+        return @"-";
+    }
+    return [NSString stringWithFormat:@"%lld.%ld:%lld",
+            (long long)st.st_mtimespec.tv_sec, (long)st.st_mtimespec.tv_nsec, (long long)st.st_size];
+}
+
+static BOOL LCICTRLSetBundleIdentifier(NSString* infoPlistPath, NSString* bundleId, NSString** errorOut) {
+    NSMutableDictionary* info = [NSMutableDictionary dictionaryWithContentsOfFile:infoPlistPath];
+    if (!info) {
+        *errorOut = [NSString stringWithFormat:@"Unable to read %@", infoPlistPath];
+        return NO;
+    }
+    if ([info[@"CFBundleIdentifier"] isEqualToString:bundleId]) {
+        return YES;
+    }
+    info[@"CFBundleIdentifier"] = bundleId;
+    if (![info writeBinToFile:infoPlistPath atomically:YES]) {
+        *errorOut = [NSString stringWithFormat:@"Unable to write %@", infoPlistPath];
+        return NO;
+    }
+    return YES;
+}
+
+NSString* LCICTRLRunnerBundlePath(NSString* hostAppPath) {
+    return [hostAppPath stringByAppendingPathComponent:[@"Frameworks" stringByAppendingPathComponent:kRunnerAppFramework]];
+}
+
+NSString* LCICTRLRunnerPrepareBundle(NSString* hostAppPath, NSString* bundleId, NSString** errorOut) {
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* frameworks = [hostAppPath stringByAppendingPathComponent:@"Frameworks"];
+    NSString* srcApp = [frameworks stringByAppendingPathComponent:kRunnerAppFramework];
+    NSString* srcTest = [frameworks stringByAppendingPathComponent:kRunnerTestFramework];
+    NSString* srcShim = [frameworks stringByAppendingPathComponent:kRunnerCompatShim];
+
+    NSDictionary* appInfo = [NSDictionary dictionaryWithContentsOfFile:[srcApp stringByAppendingPathComponent:@"Info.plist"]];
+    NSDictionary* testInfo = [NSDictionary dictionaryWithContentsOfFile:[srcTest stringByAppendingPathComponent:@"Info.plist"]];
+    NSString* appExec = appInfo[@"CFBundleExecutable"];
+    NSString* testExec = testInfo[@"CFBundleExecutable"];
+    if (![appExec isKindOfClass:NSString.class] || ![testExec isKindOfClass:NSString.class] ||
+        ![fm fileExistsAtPath:[srcApp stringByAppendingPathComponent:appExec]] ||
+        ![fm fileExistsAtPath:[srcTest stringByAppendingPathComponent:testExec]]) {
+        *errorOut = @"This LiveContainer build has no complete iCTRL runner (Frameworks/iCTRLRunnerApp.framework or Frameworks/iCTRLUITests.framework is missing). Reinstall the LiveContainer+SideStore+iCTRL IPA.";
+        return nil;
+    }
+    if (!bundleId.length) {
+        *errorOut = @"Unable to determine LiveContainer's bundle identifier.";
+        return nil;
+    }
+
+    const char* lcHome = getenv("LC_HOME_PATH");
+    NSString* root = [@(lcHome ? lcHome : NSHomeDirectory().fileSystemRepresentation) stringByAppendingPathComponent:@"Library/iCTRLRunner"];
+    NSString* destApp = [root stringByAppendingPathComponent:[appExec stringByAppendingPathExtension:@"app"]];
+    NSString* destTest = [destApp stringByAppendingPathComponent:[@"PlugIns" stringByAppendingPathComponent:[testExec stringByAppendingPathExtension:@"xctest"]]];
+    NSString* stampPath = [root stringByAppendingPathComponent:@"bundle.stamp"];
+
+    // Rebuild only when the shipped pieces (i.e. LiveContainer itself) changed.
+    NSString* stamp = [@[
+        @"v1",
+        bundleId,
+        LCICTRLFileStamp([srcApp stringByAppendingPathComponent:appExec]),
+        LCICTRLFileStamp([srcApp stringByAppendingPathComponent:@"Info.plist"]),
+        LCICTRLFileStamp([srcApp stringByAppendingPathComponent:@"LCAppInfo.plist"]),
+        LCICTRLFileStamp([srcTest stringByAppendingPathComponent:testExec]),
+        LCICTRLFileStamp([srcTest stringByAppendingPathComponent:@"Info.plist"]),
+        LCICTRLFileStamp(srcShim),
+    ] componentsJoinedByString:@"|"];
+    NSString* oldStamp = [NSString stringWithContentsOfFile:stampPath encoding:NSUTF8StringEncoding error:nil];
+    if ([oldStamp isEqualToString:stamp] &&
+        [fm fileExistsAtPath:[destApp stringByAppendingPathComponent:appExec]] &&
+        [fm fileExistsAtPath:[destTest stringByAppendingPathComponent:testExec]]) {
+        return destApp;
+    }
+
+    NSError* error = nil;
+    [fm createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString* tmpApp = [root stringByAppendingPathComponent:@"Building.app"];
+    [fm removeItemAtPath:tmpApp error:nil];
+
+    if (![fm copyItemAtPath:srcApp toPath:tmpApp error:&error]) {
+        *errorOut = [NSString stringWithFormat:@"Unable to copy the iCTRL runner: %@", error.localizedDescription];
+        return nil;
+    }
+    NSString* tmpTest = [tmpApp stringByAppendingPathComponent:[@"PlugIns" stringByAppendingPathComponent:[testExec stringByAppendingPathExtension:@"xctest"]]];
+    [fm createDirectoryAtPath:tmpTest.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    if (![fm copyItemAtPath:srcTest toPath:tmpTest error:&error]) {
+        [fm removeItemAtPath:tmpApp error:nil];
+        *errorOut = [NSString stringWithFormat:@"Unable to copy the iCTRL test bundle: %@", error.localizedDescription];
+        return nil;
+    }
+    if ([fm fileExistsAtPath:srcShim]) {
+        NSString* tmpFrameworks = [tmpApp stringByAppendingPathComponent:@"Frameworks"];
+        [fm createDirectoryAtPath:tmpFrameworks withIntermediateDirectories:YES attributes:nil error:nil];
+        if (![fm copyItemAtPath:srcShim toPath:[tmpFrameworks stringByAppendingPathComponent:kRunnerCompatShim] error:&error]) {
+            [fm removeItemAtPath:tmpApp error:nil];
+            *errorOut = [NSString stringWithFormat:@"Unable to copy %@: %@", kRunnerCompatShim, error.localizedDescription];
+            return nil;
+        }
+    }
+
+    // The runner and its test bundle share one identifier (iCTRL's own build
+    // aligns them too); here it is the identifier LiveContainer runs under.
+    if (!LCICTRLSetBundleIdentifier([tmpApp stringByAppendingPathComponent:@"Info.plist"], bundleId, errorOut) ||
+        !LCICTRLSetBundleIdentifier([tmpTest stringByAppendingPathComponent:@"Info.plist"], bundleId, errorOut)) {
+        [fm removeItemAtPath:tmpApp error:nil];
+        return nil;
+    }
+
+    [fm removeItemAtPath:destApp error:nil];
+    if (![fm moveItemAtPath:tmpApp toPath:destApp error:&error]) {
+        [fm removeItemAtPath:tmpApp error:nil];
+        *errorOut = [NSString stringWithFormat:@"Unable to install the iCTRL runner bundle: %@", error.localizedDescription];
+        return nil;
+    }
+    [stamp writeToFile:stampPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    NSLog(@"[LC] iCTRL runner bundle prepared at %@", destApp);
+    return destApp;
+}
+
+// XCTest.framework only exists while a Developer Disk Image is mounted, and
+// the runner's stub links it, so without one dlopen fails with a dyld error
+// that says nothing about the DDI. Same probe as iCTRL's DeveloperDiskImage.swift.
+NSString* LCICTRLRunnerCheckDeveloperDiskImage(void) {
+    NSArray<NSString*>* frameworkPaths = @[
+        @"/private/preboot/Cryptexes/OS/System/Developer/Library/Frameworks/XCTest.framework",
+        @"/System/Developer/Library/Frameworks/XCTest.framework",
+        @"/Developer/Library/Frameworks/XCTest.framework",
+    ];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    for (NSString* path in frameworkPaths) {
+        if ([fm fileExistsAtPath:path]) {
+            return nil;
+        }
+    }
+    return @"The Developer Disk Image is not mounted, so the iCTRL runner cannot start (XCTest.framework is missing). A reboot unmounts it.\n\nMount it with StikDebug, the iCTRL app or Xcode, then tap the iCTRL button again.";
+}

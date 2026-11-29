@@ -1,0 +1,6 @@
+.DS_Store
+# local / CI build products
+/build/
+/out/
+/artifacts/
+__pycache__/

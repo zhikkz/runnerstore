@@ -32720,6 +32720,420 @@
           }
         }
       }
+    },
+    "lc.ictrl.version" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本"
+          }
+        }
+      }
+    },
+    "lc.ictrl.about" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCTRL is an XCUITest automation service for AI agents and HTTP clients (JSON-RPC on port 8200). This build of LiveContainer carries the runner, so it doesn't take a sideloaded app of its own."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCTRL 是面向 AI 代理和 HTTP 客户端的 XCUITest 自动化服务（8200 端口 JSON-RPC）。此 LiveContainer 版本内置了 runner，无需再单独安装一个侧载应用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCTRL 是面向 AI 代理與 HTTP 用戶端的 XCUITest 自動化服務（8200 連接埠 JSON-RPC）。此 LiveContainer 版本內建了 runner，無需再另外安裝一個側載應用程式。"
+          }
+        }
+      }
+    },
+    "lc.ictrl.requirements" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Before you start"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动前"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動前"
+          }
+        }
+      }
+    },
+    "lc.ictrl.ddi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Developer Disk Image"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开发者磁盘映像"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發者磁碟映像"
+          }
+        }
+      }
+    },
+    "lc.ictrl.ddi.mounted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mounted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已挂载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已掛載"
+          }
+        }
+      }
+    },
+    "lc.ictrl.ddi.notMounted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not mounted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未挂载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未掛載"
+          }
+        }
+      }
+    },
+    "lc.ictrl.ddi.adviceRemount" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Developer Mode is on, but the image is not mounted (a reboot unmounts it). Mount it with StikDebug, the iCTRL app or Xcode first, otherwise the runner exits right away."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开发者模式已开启，但映像未挂载（重启会卸载）。请先用 StikDebug、iCTRL App 或 Xcode 挂载，否则 runner 会立即退出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發者模式已開啟，但映像未掛載（重新開機會卸載）。請先用 StikDebug、iCTRL App 或 Xcode 掛載，否則 runner 會立即結束。"
+          }
+        }
+      }
+    },
+    "lc.ictrl.ddi.adviceDeveloperMode" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on Developer Mode (Settings › Privacy & Security), then mount the Developer Disk Image with StikDebug, the iCTRL app or Xcode."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先开启开发者模式（设置 › 隐私与安全性），再用 StikDebug、iCTRL App 或 Xcode 挂载开发者磁盘映像。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先開啟開發者模式（設定 › 隱私權與安全性），再用 StikDebug、iCTRL App 或 Xcode 掛載開發者磁碟映像。"
+          }
+        }
+      }
+    },
+    "lc.ictrl.firstLaunchTip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The first start asks for your passcode (Enable UI Automation), Notifications and Local Network: allow all three. The runner has no screen; it is controlled from its notifications (long-press them)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次启动会依次请求设备密码（启用 UI 自动化）、通知和本地网络权限，请全部允许。Runner 没有界面，通过它的通知进行控制（长按通知）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次啟動會依序請求裝置密碼（啟用 UI 自動化）、通知與區域網路權限，請全部允許。Runner 沒有畫面，透過它的通知進行控制（長按通知）。"
+          }
+        }
+      }
+    },
+    "lc.ictrl.start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start iCTRL Runner"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动 iCTRL Runner"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動 iCTRL Runner"
+          }
+        }
+      }
+    },
+    "lc.ictrl.takeoverTip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The runner takes over LiveContainer until it stops: SideStore and the apps in LiveContainer can't be opened meanwhile. To return, open LiveContainer and tap “Back to LiveContainer”, or choose Stop Server in the runner's notification."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runner 会接管 LiveContainer 直到停止：期间无法打开 SideStore 和 LiveContainer 里的 App。要返回时，打开 LiveContainer 并点“返回 LiveContainer”，或在 runner 的通知里选择 Stop Server。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runner 會接管 LiveContainer 直到停止：期間無法開啟 SideStore 與 LiveContainer 內的 App。要返回時，打開 LiveContainer 並點「返回 LiveContainer」，或在 runner 的通知裡選擇 Stop Server。"
+          }
+        }
+      }
+    },
+    "lc.ictrl.refresh" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新整理"
+          }
+        }
+      }
+    },
+    "lc.ictrl.overlay.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCTRL Runner is running"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCTRL Runner 正在运行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCTRL Runner 正在執行"
+          }
+        }
+      }
+    },
+    "lc.ictrl.overlay.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LiveContainer is hosting the iCTRL automation runner, which works in the background. Approve pairing requests and switch remote access from its notifications."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LiveContainer 正在承载 iCTRL 自动化 runner，它在后台工作。配对请求和远程访问开关都在它的通知里操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LiveContainer 正在承載 iCTRL 自動化 runner，它在背景工作。配對請求與遠端存取開關都在它的通知裡操作。"
+          }
+        }
+      }
+    },
+    "lc.ictrl.overlay.keepRunning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Running in Background"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持后台运行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持背景執行"
+          }
+        }
+      }
+    },
+    "lc.ictrl.overlay.backToLC" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to LiveContainer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回 LiveContainer"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回 LiveContainer"
+          }
+        }
+      }
+    },
+    "lc.ictrl.overlay.backToLCConfirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This stops the iCTRL runner. Paired clients keep their keys; start it again with the iCTRL button in My Apps."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会停止 iCTRL runner。已配对的客户端密钥会保留，之后可在“我的应用”里点 iCTRL 按钮重新启动。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會停止 iCTRL runner。已配對的用戶端金鑰會保留，之後可在「我的 App」裡點 iCTRL 按鈕重新啟動。"
+          }
+        }
+      }
+    },
+    "lc.ictrl.overlay.stopRunner" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Runner"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止 Runner"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止 Runner"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
