@@ -141,8 +141,10 @@ jobs:
   simulator-test:
     # Runs the same LiveContainer code and the same runner on an iOS simulator:
     # LiveContainer starts the built-in runner (selected = builtinICTRLRunner)
-    # and the test drives it over JSON-RPC. It cannot cover what only a device
-    # has (installer signing, the Developer Disk Image, the passcode prompt).
+    # and the test drives it over JSON-RPC; a second, stand-alone runner taps
+    # LiveContainer's UI (the runner page, the iCTRL button in My Apps). It
+    # cannot cover what only a device has (installer signing, the Developer
+    # Disk Image, the passcode prompt).
     name: Simulator smoke test
     runs-on: xcode-27
     timeout-minutes: 45
@@ -188,8 +190,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/sim-app
+          RUNNER_BUILD=build/ictrl-sim/Build/Products/Debug-iphonesimulator/iCTRLUITests-Runner.app
           cp -R build/lc-sim/Build/Products/Release-iphonesimulator/LiveContainer.app build/sim-app/
-          cp -R build/ictrl-sim/Build/Products/Debug-iphonesimulator/iCTRLUITests-Runner.app build/sim-runner.app
+          cp -R "$RUNNER_BUILD" build/sim-runner.app
           python3 packaging/plist_edit.py runner build/sim-runner.app
           packaging/sim_embed_xctest.sh build/sim-runner.app
           packaging/embed_ictrl.sh build/sim-app/LiveContainer.app build/sim-runner.app --simulator
@@ -198,8 +201,16 @@ jobs:
           codesign --force --sign - "$FW/iCTRLRunnerApp.framework"
           codesign --force --sign - --preserve-metadata=entitlements build/sim-app/LiveContainer.app
           ls "$FW" "$FW/iCTRLRunnerApp.framework" "$FW/iCTRLRunnerApp.framework/Frameworks" || true
+          # Test helper: a second, stand-alone runner that taps LiveContainer's
+          # UI for the test. It must not take ictrl:// away from LiveContainer.
+          cp -R "$RUNNER_BUILD" build/sim-driver.app
+          python3 packaging/plist_edit.py runner build/sim-driver.app
+          /usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes' build/sim-driver.app/Info.plist
+          packaging/sim_embed_xctest.sh build/sim-driver.app
+          codesign --force --sign - build/sim-driver.app/PlugIns/iCTRLUITests.xctest || true
+          codesign --force --sign - build/sim-driver.app || echo "::warning::the driver runner is left unsigned"
       - name: Run the runner inside LiveContainer
-        run: packaging/simulator_smoke_test.sh build/sim-app/LiveContainer.app sim-out
+        run: packaging/simulator_smoke_test.sh build/sim-app/LiveContainer.app build/sim-driver.app sim-out
       - name: Shut down simulators
         if: always()
         run: xcrun simctl shutdown all || true
