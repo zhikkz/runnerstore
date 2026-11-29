@@ -43,6 +43,18 @@ check "runner executable keeps LC_MAIN" sh -c "otool -l '$RA/$EXEC' | grep -q LC
 check "runner links @rpath/XCTest.framework" sh -c "otool -L '$RA/$EXEC' | grep -q '@rpath/XCTest.framework/XCTest'"
 check "runner rpath has @executable_path/Frameworks" sh -c "otool -l '$RA/$EXEC' | grep -A2 LC_RPATH | grep -q '@executable_path/Frameworks'"
 check "runner rpath has /System/Developer/Library/Frameworks" sh -c "otool -l '$RA/$EXEC' | grep -A2 LC_RPATH | grep -q '/System/Developer/Library/Frameworks'"
+# Inside LiveContainer the test bundle cannot lean on the runner stub's rpaths
+# (the stub is not the main executable), so it must carry the DDI ones itself.
+rpaths() { otool -l "$1" | awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }'; }
+echo "   runner rpaths:      $(rpaths "$RA/$EXEC" | tr '\n' ' ')"
+echo "   test bundle rpaths: $(rpaths "$TB/iCTRLUITests" | tr '\n' ' ')"
+echo "   test bundle @rpath dependencies: $(otool -L "$TB/iCTRLUITests" | awk 'NR > 1 && $1 ~ /^@rpath/ { sub("@rpath/", "", $1); printf "%s ", $1 }')"
+missing=""
+for rp in $(rpaths "$RA/$EXEC"); do
+    case "$rp" in @*) continue ;; esac
+    rpaths "$TB/iCTRLUITests" | grep -qxF "$rp" || missing="$missing $rp"
+done
+check "test bundle has the runner's Developer Disk Image rpaths${missing:+ (missing:$missing)}" test -z "$missing"
 # ad-hoc signed after dylibify (like the built-in SideStore); the installer re-signs it
 check "runner executable has a code signature" codesign -d "$RA/$EXEC"
 check "no PlugIns left inside the runner app" test ! -e "$RA/PlugIns"

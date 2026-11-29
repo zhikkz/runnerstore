@@ -24,6 +24,7 @@ extern NSString* const LCICTRLRunnerSelectedName;
 NSString* LCICTRLRunnerBundlePath(NSString* hostAppPath);
 NSString* LCICTRLRunnerPrepareBundle(NSString* hostAppPath, NSString* bundleId, NSString** errorOut);
 NSString* LCICTRLRunnerCheckDeveloperDiskImage(NSString* runnerBundlePath);
+void LCICTRLRunnerCaptureStartup(NSString* homePath);
 
 @interface NSBundle(LiveContainer)
 - (instancetype)initWithPathForMainBundle:(NSString *)path;

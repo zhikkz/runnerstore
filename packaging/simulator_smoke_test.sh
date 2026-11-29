@@ -382,11 +382,22 @@ if [ "$DRIVER" = 1 ]; then
             # XCUIElement.tap() if the sheet is still there.
             lc_tap "Start iCTRL Runner" '"match":"contains"' || true
             sleep 3
+            # LiveContainer asks for notifications itself before it switches
+            # to the runner, if nobody has answered that yet
+            answer_prompts
             if lc_find "Start iCTRL Runner"; then
                 note "the sheet is still open, tapping again with XCUIElement.tap()"
                 lc_tap "Start iCTRL Runner" '"match":"contains","fast":false' || true
+                sleep 3
+                answer_prompts
             fi
-            if wait_up "$PORT" 150; then
+            started=0
+            for _ in $(seq 1 50); do
+                up "$PORT" && { started=1; break; }
+                answer_prompts
+                sleep 2
+            done
+            if [ "$started" = 1 ]; then
                 ok "Start iCTRL Runner: LiveContainer relaunched into the runner"
                 rpc call device_info >"$OUT/device_info_2.json" 2>&1
                 if rpc_ok "$OUT/device_info_2.json"; then
@@ -429,6 +440,14 @@ if [ "$runner_up" = 1 ]; then
     else
         bad "assembled runner: the test bundle is an unchanged copy"; head -n 10 "$OUT/test-bundle.diff"
     fi
+    STARTUP_LOG="$DATA/Documents/iCTRLRunner/Library/Logs/runner-startup.log"
+    if grep -q "iCTRL server ready" "$STARTUP_LOG" 2>/dev/null; then
+        ok "the runner's startup output is kept in Library/Logs/runner-startup.log"
+    else
+        bad "the runner's startup output is kept in Library/Logs/runner-startup.log"
+        tail -n 20 "$STARTUP_LOG" 2>/dev/null
+    fi
+    cp "$STARTUP_LOG" "$OUT/" 2>/dev/null
     for f in "$ASM/iCTRLUITests-Runner" "$ASM/PlugIns/iCTRLUITests.xctest/iCTRLUITests"; do
         real="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$f")"
         if codesign --verify --verbose=1 "$real" >"$OUT/codesign.txt" 2>&1; then

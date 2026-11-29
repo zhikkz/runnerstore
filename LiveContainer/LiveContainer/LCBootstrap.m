@@ -783,6 +783,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
 
     // Go!
     NSLog(@"[LCBootstrap] jumping to main %p", appMain);
+    if(isICTRLRunner) {
+        LCICTRLRunnerCaptureStartup(newHomePath);
+    }
     int ret;
     if(!is32bit) {
         argv[0] = (char *)appExecPath;

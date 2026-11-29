@@ -9,6 +9,7 @@
 //
 
 import UIKit
+import UserNotifications
 
 final class BuiltInICTRLRunnerAppInfo : LCAppInfo {
     static let shared = BuiltInICTRLRunnerAppInfo()
@@ -122,6 +123,14 @@ extension LCUtils {
     /// runs in LiveContainer's own process (never multitask): it has to keep
     /// running in the background while it drives other apps.
     static func openICTRLRunner(delegate: LCAppModelDelegate? = nil, urlStr: String? = nil) async throws {
+        // The runner does not start its server until the notification question
+        // is answered, and iOS only asks while the app is in front, which the
+        // runner never is: it goes to the background as soon as it launches.
+        // It runs as this app, so ask here, while LiveContainer is on screen.
+        let center = UNUserNotificationCenter.current()
+        if await center.notificationSettings().authorizationStatus == .notDetermined {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+        }
         let runnerApp = LCAppModel(appInfo: BuiltInICTRLRunnerAppInfo.shared, delegate: delegate)
         try await runnerApp.runApp(multitask: false,
                                    containerFolderName: BuiltInICTRLRunnerAppInfo.containerFolderName,

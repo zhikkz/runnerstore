@@ -96,6 +96,26 @@ mv "$RA/$RUNNER_EXEC.dylib" "$RA/$RUNNER_EXEC"
 chmod +x "$RA/$RUNNER_EXEC"
 adhoc_sign "$RA/$RUNNER_EXEC"
 
+# XCTest dlopen()s the test bundle, and dyld resolves the bundle's @rpath
+# dependencies (XCUIAutomation, libXCTestSwiftSupport, ...) with the bundle's
+# own LC_RPATHs plus the main executable's. In the stand-alone runner the main
+# executable is the runner stub, whose rpaths point into the Developer Disk
+# Image; inside LiveContainer it is LiveContainer. So the test bundle gets the
+# stub's absolute rpaths. (A simulator does not show this: there XCTest is
+# embedded and found through @executable_path.)
+rpaths() { otool -l "$1" | awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }'; }
+TB_BIN="$FW/iCTRLUITests.framework/$TEST_EXEC"
+added=0
+for rp in $(rpaths "$RA/$RUNNER_EXEC"); do
+    case "$rp" in @*) continue ;; esac
+    if ! rpaths "$TB_BIN" | grep -qxF "$rp"; then
+        install_name_tool -add_rpath "$rp" "$TB_BIN" 2>/dev/null || fail "could not add rpath $rp to the test bundle"
+        log "test bundle: added rpath $rp"
+        added=1
+    fi
+done
+[ "$added" = 0 ] || adhoc_sign "$TB_BIN"
+
 cp "$ROOT/packaging/ictrl/LCAppInfo.plist" "$RA/LCAppInfo.plist"
 $PLIST_EDIT set "$RA/LCAppInfo.plist" "LCOrignalBundleIdentifier=$RUNNER_ID"
 

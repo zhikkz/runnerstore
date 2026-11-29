@@ -40,6 +40,8 @@
 //
 
 #import <Foundation/Foundation.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #import "utils.h"
@@ -204,4 +206,71 @@ NSString* LCICTRLRunnerCheckDeveloperDiskImage(NSString* runnerBundlePath) {
         }
     }
     return @"The Developer Disk Image is not mounted, so the iCTRL runner cannot start (XCTest.framework is missing). A reboot unmounts it.\n\nMount it with StikDebug, the iCTRL app or Xcode, then tap the iCTRL button again.";
+}
+
+// The runner has no screen and puts itself in the background as soon as it
+// launches, so a failure while it starts (XCTest refusing the test bundle, a
+// library missing from the Developer Disk Image, ...) looks like LiveContainer
+// simply closing. Keep what it prints during its first minute and a half in
+// Library/Logs/runner-startup.log of its home and, if it exits in that time
+// without having started its server, leave that output as LiveContainer's
+// launch error, which the LiveContainer UI shows the next time it opens.
+static const CFTimeInterval kStartupWindow = 90;
+static NSString* LCICTRLStartupLogPath;
+static CFAbsoluteTime LCICTRLStartTime;
+
+static void LCICTRLReportEarlyExit(void) {
+    if (!LCICTRLStartupLogPath || CFAbsoluteTimeGetCurrent() - LCICTRLStartTime > kStartupWindow) {
+        return;
+    }
+    fflush(stdout);
+    fflush(stderr);
+    NSString* output = [NSString stringWithContentsOfFile:LCICTRLStartupLogPath encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    if ([output containsString:@"iCTRL server ready"]) {
+        // started fine and was stopped on purpose (Stop Server)
+        return;
+    }
+    if (output.length > 3000) {
+        output = [@"…\n" stringByAppendingString:[output substringFromIndex:output.length - 3000]];
+    }
+    NSString* message = [NSString stringWithFormat:@"The iCTRL runner exited while starting, before its server was up.\n\nIts output (also in Files › LiveContainer › iCTRLRunner › Library › Logs › runner-startup.log):\n\n%@",
+                         output.length ? output : @"(nothing)"];
+    [NSUserDefaults.lcUserDefaults setObject:message forKey:@"error"];
+    [NSUserDefaults.lcUserDefaults synchronize];
+}
+
+void LCICTRLRunnerCaptureStartup(NSString* homePath) {
+    NSString* logDir = [homePath stringByAppendingPathComponent:@"Library/Logs"];
+    [NSFileManager.defaultManager createDirectoryAtPath:logDir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString* logPath = [logDir stringByAppendingPathComponent:@"runner-startup.log"];
+    int fd = open(logPath.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        return;
+    }
+    NSString* header = [NSString stringWithFormat:@"iCTRL runner started by LiveContainer at %@\n", NSDate.date];
+    write(fd, header.UTF8String, strlen(header.UTF8String));
+
+    fflush(stdout);
+    fflush(stderr);
+    int savedOut = dup(STDOUT_FILENO);
+    int savedErr = dup(STDERR_FILENO);
+    dup2(fd, STDOUT_FILENO);
+    dup2(fd, STDERR_FILENO);
+    close(fd);
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    // NSLog (XCTest reports bundle load failures with it) goes to stderr too
+    setenv("CFLOG_FORCE_STDERR", "1", 1);
+
+    LCICTRLStartupLogPath = logPath;
+    LCICTRLStartTime = CFAbsoluteTimeGetCurrent();
+    atexit(LCICTRLReportEarlyExit);
+
+    // The window is over once the main run loop has run for that long; give
+    // the output back so the file stays small.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kStartupWindow * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        fflush(stdout);
+        fflush(stderr);
+        if (savedOut >= 0) { dup2(savedOut, STDOUT_FILENO); close(savedOut); }
+        if (savedErr >= 0) { dup2(savedErr, STDERR_FILENO); close(savedErr); }
+    });
 }

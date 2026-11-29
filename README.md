@@ -45,8 +45,12 @@
    StikDebug、iCTRL App 或 Mac 上的 Xcode 均可。StikDebug / `iCTRL.ipa` 也可以作为普通访客
    App 装进 LiveContainer 里运行（未验证），这样理论上只需要 1 个侧载名额。
 3. 「我的应用」左上角，SideStore 图标旁边的 **iCTRL 按钮** → 查看 DDI 状态 → **启动 iCTRL Runner**。
-   首次启动依次允许：设备密码（启用 UI 自动化）、通知、本地网络。runner 在通知权限被回答之前不会启动服务；
-   如果没看到通知授权弹窗，再点开一次 LiveContainer 就会出现。
+   首次启动时 LiveContainer 会先询问**通知**权限（runner 要等这个问题有了答案才启动服务），然后切换到 runner。
+   **runner 没有界面，启动后 LiveContainer 会自动回到主屏幕，这是正常的**：它在后台运行，出现「🟢 iCTRL 服务已就绪」
+   通知就说明成功了；之后按提示输入设备密码（启用 UI 自动化）、允许本地网络。再打开 LiveContainer 会看到
+   「iCTRL Runner 正在运行」页面。
+   如果 runner 在启动过程中退出，下次打开 LiveContainer 会显示它的输出，同样的内容在
+   「文件」› LiveContainer › iCTRLRunner › Library › Logs › `runner-startup.log`，iCTRL 自己的日志在同目录的 `iCTRL/` 下。
 4. 之后用法与独立 runner 完全一致：`127.0.0.1:8200`，长按 runner 的通知来批准配对、开关远程访问、停止服务。
    `ictrl://start?callback=…` 链接（iCTRL App、Minis 等代理使用）同样会启动内置 runner。
 5. **返回 LiveContainer**：runner 运行时点开 LiveContainer 会显示一个说明页，点「返回 LiveContainer」→「停止 Runner」
@@ -102,8 +106,8 @@
 
 ## 已知限制
 
-- **尚未在真机上验证。** 不行的话请把 LiveContainer 弹出的错误和
-  `Documents/iCTRLRunner/Library/Logs/iCTRL/` 下的日志发回来。
+- **尚未在真机上完整验证。** 不行的话请把 LiveContainer 弹出的错误，以及「文件」› LiveContainer › iCTRLRunner ›
+  Library › Logs 下的 `runner-startup.log` 和 `iCTRL/` 里的日志发回来。
 - **runner 运行期间占用 LiveContainer**：无法同时打开 SideStore 或其他访客 App（runner 必须在 LiveContainer
   主进程里才能后台常驻，所以没用多任务模式）。用 SideStore 刷新签名前先停止 runner。
 - **`continuous` 后台模式对整个 LiveContainer 生效**，其他访客 App 在后台也可能不再被挂起，耗电可能增加。

@@ -32911,19 +32911,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The first start asks for your passcode (Enable UI Automation), Notifications and Local Network: allow all three. The runner has no screen; it is controlled from its notifications (long-press them)."
+            "value" : "The first start asks for Notifications (here, before the runner starts), then for your passcode (Enable UI Automation) and Local Network: allow all three. The runner has no screen: once it starts, LiveContainer goes back to the Home Screen and the runner keeps working in the background. The “iCTRL Server Ready” notification shows that it runs; long-press it for options. Open LiveContainer again to see the runner's status."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首次启动会依次请求设备密码（启用 UI 自动化）、通知和本地网络权限，请全部允许。Runner 没有界面，通过它的通知进行控制（长按通知）。"
+            "value" : "首次启动会先询问通知（在 runner 启动前，在这里弹出），之后是设备密码（启用 UI 自动化）和本地网络，三项都请允许。runner 没有界面：启动后 LiveContainer 会自动回到主屏幕，runner 在后台继续工作。出现「iCTRL 服务已就绪」通知就说明它在运行，长按通知可进行操作。再次打开 LiveContainer 可查看 runner 状态。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首次啟動會依序請求裝置密碼（啟用 UI 自動化）、通知與區域網路權限，請全部允許。Runner 沒有畫面，透過它的通知進行控制（長按通知）。"
+            "value" : "首次啟動會先詢問通知（在 runner 啟動前，在這裡彈出），之後是裝置密碼（啟用 UI 自動化）和本地網路，三項都請允許。runner 沒有介面：啟動後 LiveContainer 會自動回到主畫面，runner 在背景繼續工作。出現「iCTRL 服務已就緒」通知就表示它在執行，長按通知可進行操作。再次打開 LiveContainer 可查看 runner 狀態。"
           }
         }
       }
