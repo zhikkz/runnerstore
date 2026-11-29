@@ -74,6 +74,11 @@ for _ in $(seq 1 75); do
         up=1
         break
     fi
+    # simctl launch --console-pty returns when the app process ends
+    if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
+        echo "LiveContainer exited before the runner answered"
+        break
+    fi
     sleep 2
 done
 

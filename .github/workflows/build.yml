@@ -187,17 +187,7 @@ jobs:
           cp -R build/lc-sim/Build/Products/Release-iphonesimulator/LiveContainer.app build/sim-app/
           cp -R build/ictrl-sim/Build/Products/Debug-iphonesimulator/iCTRLUITests-Runner.app build/sim-runner.app
           python3 packaging/plist_edit.py runner build/sim-runner.app
-          # iCTRL's project strips the XCTest frameworks Xcode embeds in a runner
-          # (a device runner takes them from the Developer Disk Image). A
-          # simulator has no DDI, so put back what Xcode would have embedded.
-          PLATFORM_DEV="$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer"
-          mkdir -p build/sim-runner.app/Frameworks
-          for name in XCTest.framework XCTestCore.framework XCUIAutomation.framework XCTAutomationSupport.framework \
-                      XCUnit.framework XCTestSupport.framework Testing.framework libXCTestSwiftSupport.dylib; do
-            src="$(find "$PLATFORM_DEV/Library/Frameworks" "$PLATFORM_DEV/Library/PrivateFrameworks" "$PLATFORM_DEV/usr/lib" \
-                     -maxdepth 1 -name "$name" 2>/dev/null | head -1)"
-            if [ -n "$src" ]; then cp -R "$src" build/sim-runner.app/Frameworks/; echo "embedded $name"; else echo "not found: $name"; fi
-          done
+          packaging/sim_embed_xctest.sh build/sim-runner.app
           packaging/embed_ictrl.sh build/sim-app/LiveContainer.app build/sim-runner.app --simulator
           FW=build/sim-app/LiveContainer.app/Frameworks
           codesign --force --sign - "$FW/iCTRLUITests.framework"
