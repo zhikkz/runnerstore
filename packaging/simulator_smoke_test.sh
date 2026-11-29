@@ -1,0 +1,146 @@
+#!/bin/bash
+#
+# Smoke test for the built-in iCTRL runner, on an iOS simulator.
+#
+#   packaging/simulator_smoke_test.sh <LiveContainer.app (simulator build, runner embedded)> <out-dir>
+#
+# Installs LiveContainer, selects the built-in runner the way the iCTRL button
+# does (selected = builtinICTRLRunner) and launches LiveContainer. The runner
+# then has to come up inside LiveContainer's process: GET /schema answers,
+# a localhost pairing succeeds (ICTRL_ALLOW_AUTH_ONCE=1 approves it without a
+# tap) and device_info / screenshot go through XCUITest.
+#
+# Everything worth reading is printed to stdout; logs and the screenshots are
+# left in <out-dir>. Exits non-zero if the runner never answered.
+
+set -uo pipefail
+
+APP="$(cd "$1" && pwd)"
+mkdir -p "$2"
+OUT="$(cd "$2" && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CLIENT="$ROOT/iCTRL/Scripts/ictrl_rpc.py"
+PORT=8200
+BID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
+
+section() { echo; echo "──── $* ────"; }
+
+UDID="$(xcrun simctl list devices available -j | python3 -c '
+import json, re, sys
+best = None
+for runtime, devices in json.load(sys.stdin)["devices"].items():
+    m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+    if not m:
+        continue
+    version = (int(m[1]), int(m[2]))
+    for dev in devices:
+        if dev["name"].startswith("iPhone") and (best is None or version > best[0]):
+            best = (version, dev["udid"], dev["name"])
+if not best:
+    sys.exit("no iPhone simulator available")
+print(best[1])
+print("simulator: %s, iOS %d.%d" % (best[2], *best[0]), file=sys.stderr)
+')" || exit 1
+
+section "boot"
+xcrun simctl boot "$UDID" 2>/dev/null || true
+xcrun simctl bootstatus "$UDID" -b >/dev/null
+
+section "install $BID"
+xcrun simctl install "$UDID" "$APP" || exit 1
+DATA="$(xcrun simctl get_app_container "$UDID" "$BID" data)"
+echo "data container: $DATA"
+
+# what LCAppModel.runApp does before relaunching into the guest
+xcrun simctl spawn "$UDID" defaults write "$DATA/Library/Preferences/$BID" selected -string builtinICTRLRunner
+xcrun simctl spawn "$UDID" defaults write "$DATA/Library/Preferences/$BID" selectedContainer -string 5D0C7E2A-1C7A-4B1E-9C3A-1C7A0000C7A1
+
+section "launch"
+START="$(date -u '+%Y-%m-%d %H:%M:%S')"
+SIMCTL_CHILD_ICTRL_ALLOW_AUTH_ONCE=1 xcrun simctl launch --console-pty "$UDID" "$BID" >"$OUT/console.log" 2>&1 &
+LAUNCH_PID=$!
+
+up=0
+for _ in $(seq 1 75); do
+    if curl -sf -m 3 "http://127.0.0.1:$PORT/schema" -o "$OUT/schema.json"; then
+        up=1
+        break
+    fi
+    sleep 2
+done
+
+result=1
+if [ "$up" = 1 ]; then
+    section "runner is up: GET /schema"
+    python3 -c '
+import json, sys
+s = json.load(open(sys.argv[1]))
+print("server_version:", s.get("server_version"), " protocol_version:", s.get("protocol_version"))
+print("methods:", len(s.get("methods", s.get("rpc_methods", []))))
+' "$OUT/schema.json" || head -c 400 "$OUT/schema.json"
+    curl -s -m 3 "http://127.0.0.1:$PORT/whoami"; echo
+
+    section "pair (plain, localhost) and drive it"
+    export HOME="$OUT/client-home"
+    mkdir -p "$HOME"
+    if python3 "$CLIENT" --host "127.0.0.1:$PORT" pair --plain --name ci-smoke-test; then
+        if python3 "$CLIENT" --host "127.0.0.1:$PORT" call device_info >"$OUT/device_info.json"; then
+            echo "device_info:"; head -c 1500 "$OUT/device_info.json"; echo
+            result=0
+        else
+            echo "❌ device_info failed"
+        fi
+        if python3 "$CLIENT" --host "127.0.0.1:$PORT" shot "$OUT/ictrl-screenshot.jpg"; then
+            echo "✅ screenshot through XCUITest: $(wc -c <"$OUT/ictrl-screenshot.jpg") bytes"
+        else
+            echo "❌ screenshot failed"
+            result=1
+        fi
+        python3 "$CLIENT" --host "127.0.0.1:$PORT" call page_source '{"visible_only":true,"max_children":20}' >"$OUT/page_source.json" 2>&1 \
+            && echo "✅ page_source: $(wc -c <"$OUT/page_source.json") bytes" \
+            || { echo "⚠️ page_source failed:"; tail -5 "$OUT/page_source.json"; }
+    else
+        echo "❌ pairing failed"
+    fi
+else
+    section "❌ the runner never answered on :$PORT"
+fi
+
+section "LiveContainer state"
+xcrun simctl spawn "$UDID" defaults read "$DATA/Library/Preferences/$BID" 2>/dev/null | grep -E '^\s*(error|selected|selectedContainer)' || echo "(no error / selection left in LiveContainer's defaults)"
+ls -la "$DATA/Library/iCTRLRunner" 2>/dev/null || echo "(no assembled runner bundle)"
+ls "$DATA/Library/iCTRLRunner/iCTRLUITests-Runner.app" "$DATA/Library/iCTRLRunner/iCTRLUITests-Runner.app/PlugIns" 2>/dev/null
+
+section "runner log (Documents/iCTRLRunner/Library/Logs/iCTRL)"
+for f in "$DATA"/Documents/iCTRLRunner/Library/Logs/iCTRL/*.log; do
+    [ -f "$f" ] || { echo "(none)"; break; }
+    cp "$f" "$OUT/"
+    tail -n 80 "$f"
+done
+
+xcrun simctl io "$UDID" screenshot "$OUT/simulator.png" >/dev/null 2>&1 || true
+kill "$LAUNCH_PID" 2>/dev/null || true
+
+section "console (stdout/stderr)"
+tail -n 60 "$OUT/console.log"
+
+section "system log: LiveContainer / testmanagerd"
+xcrun simctl spawn "$UDID" log show --start "$START" --style compact \
+    --predicate 'process == "LiveContainer" OR process == "testmanagerd" OR (eventMessage CONTAINS[c] "ictrl")' \
+    >"$OUT/system.log" 2>&1 || true
+grep -E -i 'LCBootstrap|\[LC\]|ictrl|XCT|testmanager|automation|error|fault|crash' "$OUT/system.log" | tail -n 120
+
+crashes="$(find ~/Library/Logs/DiagnosticReports -name 'LiveContainer*' -newer "$OUT/console.log" 2>/dev/null)"
+if [ -n "$crashes" ]; then
+    section "crash reports"
+    for c in $crashes; do cp "$c" "$OUT/"; head -n 80 "$c"; done
+fi
+
+xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+echo
+if [ "$result" = 0 ]; then
+    echo "✅ the built-in iCTRL runner ran inside LiveContainer and answered JSON-RPC"
+else
+    echo "❌ smoke test failed"
+fi
+exit "$result"

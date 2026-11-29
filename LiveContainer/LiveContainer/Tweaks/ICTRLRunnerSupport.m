@@ -166,16 +166,21 @@ NSString* LCICTRLRunnerPrepareBundle(NSString* hostAppPath, NSString* bundleId, 
     return destApp;
 }
 
-// XCTest.framework only exists while a Developer Disk Image is mounted, and
-// the runner's stub links it, so without one dlopen fails with a dyld error
-// that says nothing about the DDI. Same probe as iCTRL's DeveloperDiskImage.swift.
-NSString* LCICTRLRunnerCheckDeveloperDiskImage(void) {
+// A device runner has its XCTest frameworks stripped and links the ones in
+// the Developer Disk Image, which only exist while a DDI is mounted; without
+// one dlopen fails with a dyld error that says nothing about the DDI. Same
+// probe as iCTRL's DeveloperDiskImage.swift. A runner that embeds XCTest
+// itself (simulator builds, unstripped Xcode builds) needs no DDI.
+NSString* LCICTRLRunnerCheckDeveloperDiskImage(NSString* runnerBundlePath) {
+    NSFileManager* fm = NSFileManager.defaultManager;
+    if ([fm fileExistsAtPath:[runnerBundlePath stringByAppendingPathComponent:@"Frameworks/XCTest.framework"]]) {
+        return nil;
+    }
     NSArray<NSString*>* frameworkPaths = @[
         @"/private/preboot/Cryptexes/OS/System/Developer/Library/Frameworks/XCTest.framework",
         @"/System/Developer/Library/Frameworks/XCTest.framework",
         @"/Developer/Library/Frameworks/XCTest.framework",
     ];
-    NSFileManager* fm = NSFileManager.defaultManager;
     for (NSString* path in frameworkPaths) {
         if ([fm fileExistsAtPath:path]) {
             return nil;

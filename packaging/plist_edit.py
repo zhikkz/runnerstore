@@ -4,12 +4,14 @@
 Usage:
   plist_edit.py ictrl     <LiveContainer.app>
   plist_edit.py sidestore <LiveContainer.app>
+  plist_edit.py runner    <iCTRLUITests-Runner.app>
   plist_edit.py set       <file.plist> KEY=VALUE [KEY=VALUE ...]
 
 Every list edit appends (and skips values already present), so the order of
 the steps doesn't matter and CFBundleURLTypes[0] stays LiveContainer's own
 scheme, which LiveContainer reads as "its" URL scheme at launch.
 """
+import os
 import plistlib
 import sys
 
@@ -81,6 +83,25 @@ def sidestore(app):
     save(settings, data, fmt)
 
 
+def runner(runner_app):
+    """What iCTRL's Makefile does to a runner's Info.plists, for runners not
+    built by `make ipa` (the simulator smoke test): register ictrl://,
+    declare the Bonjour type, give the .xctest the runner's bundle id."""
+    path = runner_app + "/Info.plist"
+    data, fmt = load(path)
+    add_url_scheme(data, "com.openminis.ictrl", "ictrl")
+    append_unique(data, "NSBonjourServices", "_ictrl._tcp")
+    save(path, data, fmt)
+    runner_id = data["CFBundleIdentifier"]
+    plugins = runner_app + "/PlugIns"
+    for name in sorted(os.listdir(plugins)):
+        if name.endswith(".xctest"):
+            test_path = os.path.join(plugins, name, "Info.plist")
+            test, test_fmt = load(test_path)
+            test["CFBundleIdentifier"] = runner_id
+            save(test_path, test, test_fmt)
+
+
 def set_keys(path, assignments):
     data, fmt = load(path)
     for assignment in assignments:
@@ -96,6 +117,8 @@ def main(argv):
         ictrl(argv[2])
     elif len(argv) >= 3 and argv[1] == "sidestore":
         sidestore(argv[2])
+    elif len(argv) >= 3 and argv[1] == "runner":
+        runner(argv[2])
     elif len(argv) >= 4 and argv[1] == "set":
         set_keys(argv[2], argv[3:])
     else:

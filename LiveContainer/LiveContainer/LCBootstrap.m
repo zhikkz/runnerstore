@@ -400,7 +400,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         if(!bundlePath) {
             return prepareError;
         }
-        NSString *ddiError = LCICTRLRunnerCheckDeveloperDiskImage();
+        NSString *ddiError = LCICTRLRunnerCheckDeveloperDiskImage(bundlePath);
         if(ddiError) {
             return ddiError;
         }

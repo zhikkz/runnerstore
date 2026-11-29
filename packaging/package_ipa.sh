@@ -9,15 +9,8 @@
 #   LiveContainer+SideStore+iCTRL.ipa   LiveContainer + built-in SideStore + iCTRL runner
 #   LiveContainer+iCTRL.ipa             LiveContainer + iCTRL runner (no SideStore)
 #
-# The SideStore part follows LiveContainer's own .github/build_github.sh. The
-# iCTRL runner goes into LiveContainer.app/Frameworks in three pieces, so that
-# whoever installs the IPA signs all of them (see
-# LiveContainer/LiveContainer/Tweaks/ICTRLRunnerSupport.m for how they are put
-# back together on the device):
-#
-#   iCTRLRunnerApp.framework   the runner app, XCTRunner stub turned into a dylib
-#   iCTRLUITests.framework     the .xctest bundle
-#   libXCTCompatShim.dylib     iCTRL's back-compat shim for older XCTest
+# The SideStore part follows LiveContainer's own .github/build_github.sh; the
+# iCTRL runner is embedded by packaging/embed_ictrl.sh.
 #
 # Needs macOS: PlistBuddy, ldid (brew), dylibify (downloaded).
 
@@ -30,7 +23,6 @@ OUT_DIR="$(cd "$3" && pwd)"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LC_SRC="$ROOT/LiveContainer"
-ICTRL_SRC="${ICTRL_SRC:-$ROOT/iCTRL}"
 SIDESTORE_IPA_URL="${SIDESTORE_IPA_URL:-https://github.com/LiveContainer/SideStore/releases/download/nightly/SideStore.ipa}"
 DYLIBIFY_URL="${DYLIBIFY_URL:-https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify}"
 PB=/usr/libexec/PlistBuddy
@@ -68,50 +60,7 @@ mkdir ictrl
 unzip -q "$RUNNER_IPA" -d ictrl
 RUNNER="$(find ictrl/Payload -maxdepth 1 -name '*.app' -type d | head -1)"
 [ -n "$RUNNER" ] || fail "no .app in $RUNNER_IPA"
-RUNNER_EXEC="$($PB -c 'Print :CFBundleExecutable' "$RUNNER/Info.plist")"
-RUNNER_ID="$($PB -c 'Print :CFBundleIdentifier' "$RUNNER/Info.plist")"
-XCTEST="$(find "$RUNNER/PlugIns" -maxdepth 1 -name '*.xctest' -type d | head -1)"
-[ -n "$XCTEST" ] || fail "no .xctest in $RUNNER/PlugIns"
-TEST_EXEC="$($PB -c 'Print :CFBundleExecutable' "$XCTEST/Info.plist")"
-# ICTRLRunnerSupport.m looks for exactly these names.
-[ "$TEST_EXEC" = "iCTRLUITests" ] || fail "unexpected test bundle executable '$TEST_EXEC'"
-[ -f "$RUNNER/$RUNNER_EXEC" ] && [ -f "$XCTEST/$TEST_EXEC" ] || fail "runner binaries missing"
-
-for existing in iCTRLRunnerApp.framework iCTRLUITests.framework libXCTCompatShim.dylib; do
-    [ ! -e "$FW/$existing" ] || fail "$existing already exists in LiveContainer.app/Frameworks"
-done
-
-mv "$XCTEST" "$FW/iCTRLUITests.framework"
-if [ -f "$RUNNER/Frameworks/libXCTCompatShim.dylib" ]; then
-    mv "$RUNNER/Frameworks/libXCTCompatShim.dylib" "$FW/libXCTCompatShim.dylib"
-fi
-# Everything left in the runner's Frameworks would be loaded from the
-# assembled bundle on the device without being signed by the installer.
-if [ -d "$RUNNER/Frameworks" ] && [ -n "$(ls -A "$RUNNER/Frameworks")" ]; then
-    fail "unexpected files in the runner's Frameworks: $(ls "$RUNNER/Frameworks")"
-fi
-rm -rf "$RUNNER/Frameworks" "$RUNNER/PlugIns" "$RUNNER/_CodeSignature" "$RUNNER/embedded.mobileprovision"
-mv "$RUNNER" "$FW/iCTRLRunnerApp.framework"
-RA="$FW/iCTRLRunnerApp.framework"
-
-# LiveContainer dlopen()s the guest's main executable, so the XCTRunner stub
-# becomes a dylib, exactly like SideStore's executable below.
-./dylibify "$RA/$RUNNER_EXEC" "$RA/$RUNNER_EXEC.dylib"
-mv "$RA/$RUNNER_EXEC.dylib" "$RA/$RUNNER_EXEC"
-chmod +x "$RA/$RUNNER_EXEC"
-ldid -S"" "$RA/$RUNNER_EXEC"
-
-cp "$ROOT/packaging/ictrl/LCAppInfo.plist" "$RA/LCAppInfo.plist"
-$PLIST_EDIT set "$RA/LCAppInfo.plist" "LCOrignalBundleIdentifier=$RUNNER_ID"
-
-ICTRL_VERSION="$(sed -nE 's/.*static let serverVersion = "([^"]+)".*/\1/p' "$ICTRL_SRC/iCTRLKit/RPCMethod.swift" | head -1)"
-ICTRL_COMMIT="${ICTRL_COMMIT:-$(cat "$ROOT/packaging/ictrl/UPSTREAM_COMMIT" 2>/dev/null || echo unknown)}"
-$PLIST_EDIT set "$RA/Info.plist" \
-    "ICTRLServerVersion=${ICTRL_VERSION:-unknown}" \
-    "ICTRLSourceCommit=$ICTRL_COMMIT"
-log "iCTRL runner ${ICTRL_VERSION:-?} ($RUNNER_ID) → Frameworks/iCTRLRunnerApp.framework"
-
-$PLIST_EDIT ictrl "$APP"
+DYLIBIFY="$WORK/dylibify" "$ROOT/packaging/embed_ictrl.sh" "$APP" "$RUNNER"
 
 # ── LiveContainer+iCTRL.ipa (no SideStore) ────────────────────────────────
 mkdir tmp
@@ -157,7 +106,7 @@ echo "Frameworks/ of LiveContainer+SideStore+iCTRL:"
 ls -1 "$FW"
 echo
 echo "iCTRL pieces:"
-for f in "$RA/$RUNNER_EXEC" "$FW/iCTRLUITests.framework/$TEST_EXEC" "$FW/libXCTCompatShim.dylib"; do
+for f in "$FW/iCTRLRunnerApp.framework/iCTRLUITests-Runner" "$FW/iCTRLUITests.framework/iCTRLUITests" "$FW/libXCTCompatShim.dylib"; do
     [ -e "$f" ] || continue
-    printf '  %-60s %s\n' "${f#"$APP/"}" "$(file -b "$f" | cut -c1-60)"
+    printf '  %-55s %s\n' "${f#"$APP/"}" "$(lipo -archs "$f" 2>/dev/null) $(otool -hv "$f" | awk 'NR>2 {print $5}' | sort -u | tr '\n' ' ')"
 done

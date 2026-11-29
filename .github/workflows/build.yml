@@ -115,6 +115,10 @@ jobs:
           packaging/package_ipa.sh artifacts/archive.xcarchive artifacts/ictrl/iCTRLUITests-Runner.ipa out
           cp artifacts/ictrl/iCTRL.ipa out/
           ls -l out
+      - name: Verify LiveContainer+SideStore+iCTRL.ipa
+        run: packaging/verify_ipa.sh "out/LiveContainer+SideStore+iCTRL.ipa" --sidestore
+      - name: Verify LiveContainer+iCTRL.ipa
+        run: packaging/verify_ipa.sh "out/LiveContainer+iCTRL.ipa"
       - name: Upload LiveContainer+SideStore+iCTRL
         uses: actions/upload-artifact@v7
         with:
@@ -133,6 +137,79 @@ jobs:
           name: iCTRL.ipa
           path: out/iCTRL.ipa
           if-no-files-found: error
+
+  simulator-test:
+    # Runs the same LiveContainer code and the same runner on an iOS simulator:
+    # LiveContainer starts the built-in runner (selected = builtinICTRLRunner)
+    # and the test drives it over JSON-RPC. It cannot cover what only a device
+    # has (installer signing, the Developer Disk Image, the passcode prompt).
+    name: Simulator smoke test
+    runs-on: xcode-27
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Install tools
+        run: brew install xcodegen ldid
+      - name: Prepare Dependencies
+        working-directory: LiveContainer
+        run: sh .github/prepare_dependencies.sh
+      - name: Build LiveContainer (simulator)
+        working-directory: LiveContainer
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -scheme LiveContainer \
+            -project LiveContainer.xcodeproj \
+            -sdk iphonesimulator -arch arm64 -configuration Release \
+            -derivedDataPath "$GITHUB_WORKSPACE/build/lc-sim" \
+            2>&1 | tee "$RUNNER_TEMP/lc-sim-build.log" | xcbeautify --renderer github-actions
+      - name: Build iCTRL runner (simulator)
+        working-directory: iCTRL
+        run: |
+          set -o pipefail
+          IDEVICE_WITH_SIM=1 bash Scripts/fetch-idevice.sh
+          xcodegen generate --quiet
+          ./Scripts/stamp-build.sh
+          xcodebuild build-for-testing \
+            -project iCTRL.xcodeproj -scheme iCTRL \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$GITHUB_WORKSPACE/build/ictrl-sim" \
+            CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM= ICTRL_BUNDLE_PREFIX=com.openminis ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            2>&1 | tee "$RUNNER_TEMP/ictrl-sim-build.log" | xcbeautify --renderer github-actions
+      - name: Embed the runner
+        run: |
+          set -euo pipefail
+          mkdir -p build/sim-app
+          cp -R build/lc-sim/Build/Products/Release-iphonesimulator/LiveContainer.app build/sim-app/
+          cp -R build/ictrl-sim/Build/Products/Debug-iphonesimulator/iCTRLUITests-Runner.app build/sim-runner.app
+          python3 packaging/plist_edit.py runner build/sim-runner.app
+          packaging/embed_ictrl.sh build/sim-app/LiveContainer.app build/sim-runner.app --simulator
+          FW=build/sim-app/LiveContainer.app/Frameworks
+          codesign --force --sign - "$FW/iCTRLUITests.framework"
+          codesign --force --sign - "$FW/iCTRLRunnerApp.framework"
+          codesign --force --sign - --preserve-metadata=entitlements build/sim-app/LiveContainer.app
+          ls "$FW" "$FW/iCTRLRunnerApp.framework" "$FW/iCTRLRunnerApp.framework/Frameworks"
+      - name: Run the runner inside LiveContainer
+        run: packaging/simulator_smoke_test.sh build/sim-app/LiveContainer.app sim-out
+      - name: Upload smoke test output
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: simulator-smoke-test
+          path: sim-out
+          if-no-files-found: ignore
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: simulator-build-logs
+          path: |
+            ${{ runner.temp }}/lc-sim-build.log
+            ${{ runner.temp }}/ictrl-sim-build.log
+          if-no-files-found: ignore
 
   release:
     name: Nightly pre-release (manual)

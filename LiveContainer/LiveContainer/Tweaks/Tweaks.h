@@ -23,7 +23,7 @@ void GuestExtensionHooksInit(void);
 extern NSString* const LCICTRLRunnerSelectedName;
 NSString* LCICTRLRunnerBundlePath(NSString* hostAppPath);
 NSString* LCICTRLRunnerPrepareBundle(NSString* hostAppPath, NSString* bundleId, NSString** errorOut);
-NSString* LCICTRLRunnerCheckDeveloperDiskImage(void);
+NSString* LCICTRLRunnerCheckDeveloperDiskImage(NSString* runnerBundlePath);
 
 @interface NSBundle(LiveContainer)
 - (instancetype)initWithPathForMainBundle:(NSString *)path;
