@@ -5,8 +5,8 @@
 在「我的应用」里加了一个专门的 iCTRL 按钮。原来需要分别安装 LiveContainer+SideStore 和
 `iCTRLUITests-Runner.ipa` 两个包，现在一个就够，免费 Apple ID 的 3 个侧载名额少占一个。
 
-> ⚠️ 已在 iOS 模拟器上验证（runner 在 LiveContainer 进程里启动并通过 XCUITest 截图、读取界面树），
-> **尚未在真机上验证**，见下方「验证情况」和「已知限制」。
+> ⚠️ 已在 iOS 模拟器上做了端到端验证（点 iCTRL 按钮启动、runner 在 LiveContainer 进程里通过 XCUITest 工作、
+> `ictrl://` 路由、说明页及返回 LiveContainer），**尚未在真机上验证**，见下方「验证情况」和「已知限制」。
 
 ## 仓库内容
 
@@ -49,8 +49,8 @@
    如果没看到通知授权弹窗，再点开一次 LiveContainer 就会出现。
 4. 之后用法与独立 runner 完全一致：`127.0.0.1:8200`，长按 runner 的通知来批准配对、开关远程访问、停止服务。
    `ictrl://start?callback=…` 链接（iCTRL App、Minis 等代理使用）同样会启动内置 runner。
-5. **返回 LiveContainer**：runner 运行时点开 LiveContainer 会显示一个说明页，点「返回 LiveContainer」
-   （会停止 runner；配对密钥保留），或在 runner 通知里选 Stop Server。
+5. **返回 LiveContainer**：runner 运行时点开 LiveContainer 会显示一个说明页，点「返回 LiveContainer」→「停止 Runner」
+   （配对密钥保留，下次启动不用重新配对），或在 runner 通知里选 Stop Server；点「保持后台运行」则回到桌面，runner 继续工作。
 
 ## 实现方式
 
@@ -81,15 +81,22 @@
 - **静态检查**（`packaging/verify_ipa.sh`，两个 IPA 都查）：runner 三部分的位置和 Mach-O 类型（dylib、保留 `LC_MAIN`、
   rpath）、LiveContainer 的 Info.plist 新增项、新代码确实编进了 LiveContainerShared / TweakLoader / LiveContainerSwiftUI、
   中英文字符串、bundle id 无重复。
-- **模拟器实测**（`packaging/simulator_smoke_test.sh`）：把同一份 LiveContainer 代码和 iCTRL runner 编译成模拟器版本
-  并按同样方式嵌入，安装进 iOS 27.2 模拟器，用和按钮相同的方式（`selected = builtinICTRLRunner`）启动。
-  实测结果：LiveContainer 组装并加载 runner → XCTest 在 LiveContainer 进程里运行 `testStartServer` →
-  testmanagerd 为它开启 UI 自动化会话 → iCTRL 在 `127.0.0.1:8200` 提供服务并退到后台 → 从外部配对成功，
-  `device_info`、**通过 XCUITest 截图**、`page_source`（读到 SpringBoard 的界面树）全部成功。
-  （测试构建里把 iCTRL 等待通知授权的那一处改为最多等 10 秒，因为 CI 上没人点「允许」；发布的 IPA 不改 iCTRL。）
+- **模拟器端到端测试**（`packaging/simulator_smoke_test.sh`）：把同一份 LiveContainer 代码和 iCTRL runner 编译成模拟器版本，
+  按 IPA 的方式嵌入，装进 iOS 27.2 模拟器；另装一份独立的 iCTRL runner（端口 8300）当「手指」去点 LiveContainer 的界面。依次检查：
+  1. **runner 在 LiveContainer 进程里运行**：LiveContainer 组装并加载 runner → XCTest 运行 `testStartServer` → testmanagerd
+     开启 UI 自动化会话 → `127.0.0.1:8200` 配对成功，`device_info`、**通过 XCUITest 截图**、`page_source`（SpringBoard 的界面树）都正常；
+  2. **`ictrl://` 路由**：runner 运行时打开 `ictrl://start`，经 LiveContainer 交给 runner；
+  3. **说明页**：此时 LiveContainer 在前台，显示「iCTRL Runner 正在运行」（界面树和屏幕 OCR 都读得到）；点「保持后台运行」后
+     LiveContainer 退到后台、runner 继续服务；再打开 LiveContainer 又出现说明页；「返回 LiveContainer」→「停止 Runner」后
+     runner 停止，LiveContainer 重启回到「我的应用」；
+  4. **iCTRL 按钮**：点「我的应用」里的 iCTRL 按钮 → 弹出 iCTRL 页面 →「启动 iCTRL Runner」，LiveContainer 重启进入 runner，
+     第 1 步配对的密钥仍然有效（不用重新配对）。
 
-模拟器覆盖不到的：安装器签名、真机的 DDI（模拟器自带 XCTest）、解锁密码提示、真机上的后台存活策略，
-以及点按钮这一步的界面操作（代码路径与内置 SideStore 相同）。
+  共 18 项检查，任何一项失败 CI 都会标红。（测试构建里把 iCTRL 等待通知授权的那一处改为最多等 10 秒，因为 CI 上没人点
+  「允许」；发布的 IPA 不改 iCTRL。）
+
+模拟器覆盖不到的：安装器签名、真机的 DDI（模拟器自带 XCTest，所以页面上 DDI 显示「未挂载」是正常的）、
+解锁密码提示（启用 UI 自动化）、真机上的后台存活策略。
 
 ## 已知限制
 
