@@ -119,23 +119,27 @@ print("methods:", len(s.get("methods", s.get("rpc_methods", []))))
         section "ictrl://start while the runner runs"
         RUNNER_LOGS=("$DATA"/Documents/iCTRLRunner/Library/Logs/iCTRL/*.log)
         before="$(cat "${RUNNER_LOGS[@]}" 2>/dev/null | wc -l)"
-        xcrun simctl openurl "$UDID" "ictrl://start" >/dev/null 2>&1 &
-        OPEN_PID=$!
-        sleep 3
-        # A URL from outside makes the simulator ask "Open in “LiveContainer”?".
-        # The runner answers it itself: a tap on a SpringBoard alert through XCUITest.
-        if python3 "$CLIENT" --host "127.0.0.1:$PORT" call find_and_tap \
-                '{"element_id":"Open","element_type":"button","bundle_id":"com.apple.springboard"}' >"$OUT/tap_open.json" 2>&1; then
-            echo "✅ the runner tapped Open on the system prompt"
-        else
-            echo "ℹ️ no Open button tapped:"; tail -n 3 "$OUT/tap_open.json"
-        fi
-        sleep 4
-        kill "$OPEN_PID" 2>/dev/null || true
-        new_lines="$(cat "$DATA"/Documents/iCTRLRunner/Library/Logs/iCTRL/*.log 2>/dev/null | tail -n +"$((before + 1))")"
-        if grep -q "ictrl://start" <<<"$new_lines"; then
-            echo "✅ the runner received ictrl://start:"
-            grep -E "ictrl://|openURLContexts" <<<"$new_lines" | tail -n 4
+        # proof of delivery, not the open_url request line itself
+        DELIVERED="early-captured URL ictrl://start|ictrl://start with no callback|openURLContexts fired"
+        rpc_ok() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if "result" in d and "error" not in d else 1)' "$1" 2>/dev/null; }
+        # What an agent on the phone (or the runner waking itself) does: open
+        # ictrl://start. It goes to the scheme LiveContainer registers.
+        python3 "$CLIENT" --host "127.0.0.1:$PORT" call open_url '{"url":"ictrl://start"}' >"$OUT/open_url.json" 2>&1
+        rpc_ok "$OUT/open_url.json" && echo "✅ open_url ictrl://start sent" || { echo "⚠️ open_url:"; tail -n 3 "$OUT/open_url.json"; }
+        new_lines=""
+        for _ in $(seq 1 10); do
+            sleep 2
+            new_lines="$(cat "$DATA"/Documents/iCTRLRunner/Library/Logs/iCTRL/*.log 2>/dev/null | tail -n +"$((before + 1))")"
+            grep -q -E "$DELIVERED" <<<"$new_lines" && break
+            # The system may ask "Open in “LiveContainer”?" first; the runner
+            # answers that SpringBoard alert itself, through XCUITest.
+            python3 "$CLIENT" --host "127.0.0.1:$PORT" call find_and_tap \
+                '{"element_id":"Open","element_type":"button","bundle_id":"com.apple.springboard","settle":false}' >"$OUT/tap_open.json" 2>&1
+            rpc_ok "$OUT/tap_open.json" && echo "✅ the runner tapped Open on the system prompt"
+        done
+        if grep -q -E "$DELIVERED" <<<"$new_lines"; then
+            echo "✅ the runner received ictrl://start through LiveContainer:"
+            grep -E "$DELIVERED" <<<"$new_lines" | tail -n 4
         else
             echo "❌ ictrl://start did not reach the runner"
             result=1
