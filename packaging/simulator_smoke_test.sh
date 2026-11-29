@@ -112,6 +112,36 @@ print("methods:", len(s.get("methods", s.get("rpc_methods", []))))
         python3 "$CLIENT" --host "127.0.0.1:$PORT" call page_source '{"visible_only":true,"max_children":20}' >"$OUT/page_source.json" 2>&1 \
             && echo "✅ page_source: $(wc -c <"$OUT/page_source.json") bytes" \
             || { echo "⚠️ page_source failed:"; tail -5 "$OUT/page_source.json"; }
+
+        # ictrl:// is registered by LiveContainer; with the runner running,
+        # TweakLoader has to hand it to the runner. Opening it also brings
+        # LiveContainer to the front, which is when the runner overlay shows.
+        section "ictrl://start while the runner runs"
+        RUNNER_LOGS=("$DATA"/Documents/iCTRLRunner/Library/Logs/iCTRL/*.log)
+        before="$(cat "${RUNNER_LOGS[@]}" 2>/dev/null | wc -l)"
+        xcrun simctl openurl "$UDID" "ictrl://start" || true
+        sleep 4
+        new_lines="$(cat "$DATA"/Documents/iCTRLRunner/Library/Logs/iCTRL/*.log 2>/dev/null | tail -n +"$((before + 1))")"
+        if grep -q "ictrl://start" <<<"$new_lines"; then
+            echo "✅ the runner received ictrl://start:"
+            grep -E "ictrl://|openURLContexts" <<<"$new_lines" | tail -n 4
+        else
+            echo "❌ ictrl://start did not reach the runner"
+            result=1
+        fi
+        if curl -sf -m 3 "http://127.0.0.1:$PORT/schema" -o /dev/null; then
+            echo "✅ runner still answering with LiveContainer in front"
+        else
+            echo "❌ runner stopped answering after LiveContainer came to the front"
+            result=1
+        fi
+        xcrun simctl io "$UDID" screenshot "$OUT/overlay.png" >/dev/null 2>&1 || true
+        python3 "$CLIENT" --host "127.0.0.1:$PORT" call page_source '{"visible_only":true}' >"$OUT/page_source_front.json" 2>&1 || true
+        if grep -q -E "iCTRL Runner is running|Back to LiveContainer|Keep Running in Background" "$OUT/page_source_front.json"; then
+            echo "✅ runner overlay is on screen"
+        else
+            echo "ℹ️ runner overlay not found in page_source (see overlay.png)"
+        fi
     else
         echo "❌ pairing failed"
     fi
