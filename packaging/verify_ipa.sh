@@ -50,9 +50,10 @@ echo "   runner rpaths:      $(rpaths "$RA/$EXEC" | tr '\n' ' ')"
 echo "   test bundle rpaths: $(rpaths "$TB/iCTRLUITests" | tr '\n' ' ')"
 echo "   test bundle @rpath dependencies: $(otool -L "$TB/iCTRLUITests" | awk 'NR > 1 && $1 ~ /^@rpath/ { sub("@rpath/", "", $1); printf "%s ", $1 }')"
 missing=""
+tb_rpaths="$(rpaths "$TB/iCTRLUITests")"
 for rp in $(rpaths "$RA/$EXEC"); do
     case "$rp" in @*) continue ;; esac
-    rpaths "$TB/iCTRLUITests" | grep -qxF "$rp" || missing="$missing $rp"
+    grep -qxF "$rp" <<<"$tb_rpaths" || missing="$missing $rp"
 done
 check "test bundle has the runner's Developer Disk Image rpaths${missing:+ (missing:$missing)}" test -z "$missing"
 # ad-hoc signed after dylibify (like the built-in SideStore); the installer re-signs it
