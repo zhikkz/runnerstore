@@ -728,6 +728,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         } else {
             appError = @"dlopen: an unknown error occurred";
         }
+        if (isICTRLRunner && [appError containsString:@"code signature"]) {
+            appError = [appError stringByAppendingString:@"\n\niOS rejected the code signature of the built-in iCTRL runner. LiveContainer runs it exactly as installed, so the installer has to have signed the frameworks inside LiveContainer.app. Reinstall LiveContainer (or refresh it in SideStore) and try again; if this keeps happening, report this message."];
+        }
         NSLog(@"[LCBootstrap] %@", appError);
         *path = oldPath;
         return appError;

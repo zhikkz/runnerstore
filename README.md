@@ -59,9 +59,10 @@
   `main()`（`selected = builtinICTRLRunner`，见 `LiveContainer/LiveContainer/LCBootstrap.m`）。
 - **签名**：很多签名器不签嵌套的 `.xctest`（iCTRL README 也提到这会导致 runner 一启动就崩），所以测试包和兼容垫片
   放在 `Frameworks/` 顶层（`iCTRLUITests.framework`、`libXCTCompatShim.dylib`），保证被安装器签名；
-  每次启动前在 `Library/iCTRLRunner/` 下组装成标准 runner 结构（`PlugIns/iCTRLUITests.xctest`），并把两者的
-  bundle id 改成 LiveContainer 实际安装的 id，让 XCTest / testmanagerd / 通知看到的身份与真实进程一致
-  （`LiveContainer/LiveContainer/Tweaks/ICTRLRunnerSupport.m`）。
+  启动前在 `Library/iCTRLRunner/` 下组装成标准 runner 结构（`PlugIns/iCTRLUITests.xctest`），runner 的 bundle id
+  改成 LiveContainer 实际安装的 id，让 XCTest / testmanagerd 看到的身份与真实进程一致。iOS 会拿可执行文件旁边的
+  Info.plist 校验签名，所以组装出的 runner 里**可执行文件是指向安装包内原文件的符号链接**，测试包则原样复制、
+  一个字节都不改，安装器的签名始终有效（`LiveContainer/LiveContainer/Tweaks/ICTRLRunnerSupport.m`）。
 - **Info.plist**：LiveContainer 增加 `ictrl` URL scheme、`continuous` 后台模式（XCTRunner 自带的私有模式，
   runner 靠它在后台常驻）、`_ictrl._tcp` Bonjour 服务（`packaging/plist_edit.py`）。
 - **URL 路由**：runner 运行时 `ictrl://` 直接交给它；其他访客 App 运行时提示切换；LiveContainer 界面收到时直接启动 runner
@@ -71,8 +72,8 @@
 - **界面**：`LiveContainerSwiftUI/Views/AppList/LCICTRLRunnerView.swift`（按钮对应的页面），
   `LiveContainerSwiftUI/Models/BuiltInICTRLRunnerAppInfo.swift`；字符串有英文、简体、繁体中文。
 - **IPA 内的 bundle id**：iCTRL 的构建让 `.xctest` 与 runner 用同一个 bundle id，拆成 `Frameworks/` 下两个独立
-  bundle 后 installd 会以「重复的 bundle id」拒装整个 App，所以 IPA 里的测试包改用 `<runner id>.xctest`；
-  运行前组装时再统一成 LiveContainer 的 id。
+  bundle 后 installd 会以「重复的 bundle id」拒装整个 App，所以 IPA 里的测试包改用 `<runner id>.xctest`
+  （这个 id 在签名范围内，运行时保持不变）。
 
 ## 验证情况
 
@@ -84,7 +85,8 @@
 - **模拟器端到端测试**（`packaging/simulator_smoke_test.sh`）：把同一份 LiveContainer 代码和 iCTRL runner 编译成模拟器版本，
   按 IPA 的方式嵌入，装进 iOS 27.2 模拟器；另装一份独立的 iCTRL runner（端口 8300）当「手指」去点 LiveContainer 的界面。依次检查：
   1. **runner 在 LiveContainer 进程里运行**：LiveContainer 组装并加载 runner → XCTest 运行 `testStartServer` → testmanagerd
-     开启 UI 自动化会话 → `127.0.0.1:8200` 配对成功，`device_info`、**通过 XCUITest 截图**、`page_source`（SpringBoard 的界面树）都正常；
+     开启 UI 自动化会话 → `127.0.0.1:8200` 配对成功，`device_info`、**通过 XCUITest 截图**、`page_source`（SpringBoard 的界面树）都正常；模拟器不校验签名，
+     所以另用 `codesign --verify` 检查 dyld 从组装好的 runner 里实际加载的文件，签名必须仍然有效；
   2. **`ictrl://` 路由**：runner 运行时打开 `ictrl://start`，经 LiveContainer 交给 runner；
   3. **说明页**：此时 LiveContainer 在前台，显示「iCTRL Runner 正在运行」（界面树和屏幕 OCR 都读得到）；点「保持后台运行」后
      LiveContainer 退到后台、runner 继续服务；再打开 LiveContainer 又出现说明页；「返回 LiveContainer」→「停止 Runner」后
@@ -92,7 +94,7 @@
   4. **iCTRL 按钮**：点「我的应用」里的 iCTRL 按钮 → 弹出 iCTRL 页面 →「启动 iCTRL Runner」，LiveContainer 重启进入 runner，
      第 1 步配对的密钥仍然有效（不用重新配对）。
 
-  共 18 项检查，任何一项失败 CI 都会标红。（测试构建里把 iCTRL 等待通知授权的那一处改为最多等 10 秒，因为 CI 上没人点
+  任何一项失败 CI 都会标红。（测试构建里把 iCTRL 等待通知授权的那一处改为最多等 10 秒，因为 CI 上没人点
   「允许」；发布的 IPA 不改 iCTRL。）
 
 模拟器覆盖不到的：安装器签名、真机的 DDI（模拟器自带 XCTest，所以页面上 DDI 显示「未挂载」是正常的）、

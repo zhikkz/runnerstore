@@ -228,6 +228,31 @@ print("methods:", len(s.get("methods", s.get("rpc_methods", []))))
     else
         bad "pairing with the runner"
     fi
+
+    # What dyld loads from the runner bundle LiveContainer assembled must still
+    # carry a valid signature. A device rejects an executable whose Info.plist
+    # changed after signing ("code signature invalid"); a simulator does not
+    # check, so codesign checks the files the kernel would see.
+    ASM="$DATA/Library/iCTRLRunner/iCTRLUITests-Runner.app"
+    target="$(readlink "$ASM/iCTRLUITests-Runner")"
+    case "$target" in
+        */Frameworks/iCTRLRunnerApp.framework/iCTRLUITests-Runner) ok "assembled runner: the executable is the installed, signed file" ;;
+        *) bad "assembled runner: the executable is the installed, signed file (it is ${target:-a copy})" ;;
+    esac
+    TB_INSTALLED="$(xcrun simctl get_app_container "$UDID" "$BID")/Frameworks/iCTRLUITests.framework"
+    if diff -r "$TB_INSTALLED" "$ASM/PlugIns/iCTRLUITests.xctest" >"$OUT/test-bundle.diff" 2>&1; then
+        ok "assembled runner: the test bundle is an unchanged copy"
+    else
+        bad "assembled runner: the test bundle is an unchanged copy"; head -n 10 "$OUT/test-bundle.diff"
+    fi
+    for f in "$ASM/iCTRLUITests-Runner" "$ASM/PlugIns/iCTRLUITests.xctest/iCTRLUITests"; do
+        real="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$f")"
+        if codesign --verify --verbose=1 "$real" >"$OUT/codesign.txt" 2>&1; then
+            ok "signature valid where dyld loads it: ${f#"$ASM"/}"
+        else
+            bad "signature valid where dyld loads it: ${f#"$ASM"/}"; cat "$OUT/codesign.txt"
+        fi
+    done
 else
     bad "the runner never answered on :$PORT"
 fi

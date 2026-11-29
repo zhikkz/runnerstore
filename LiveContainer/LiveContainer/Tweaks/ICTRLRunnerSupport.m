@@ -24,14 +24,19 @@
 //  runner bundle with the layout XCTest expects:
 //
 //    <LC home>/Library/iCTRLRunner/iCTRLUITests-Runner.app/
-//        iCTRLUITests-Runner, Info.plist, LCAppInfo.plist, icons
+//        iCTRLUITests-Runner -> <LiveContainer.app>/Frameworks/iCTRLRunnerApp.framework/iCTRLUITests-Runner
+//        Info.plist, LCAppInfo.plist, icons
 //        Frameworks/libXCTCompatShim.dylib
-//        PlugIns/iCTRLUITests.xctest/
+//        PlugIns/iCTRLUITests.xctest/      (byte-identical copy)
 //
-//  Copying keeps every embedded code signature intact. Both Info.plists get
-//  LiveContainer's real bundle identifier, so whatever XCTest, testmanagerd,
-//  UserNotifications or LaunchServices ask about "this app" matches the
-//  process that is actually running.
+//  iOS checks a bundle executable's signature against the Info.plist next to
+//  it (the signature holds its hash). The runner bundle's Info.plist gets
+//  LiveContainer's real bundle identifier here, so whatever XCTest,
+//  testmanagerd or LaunchServices ask about "this app" matches the process
+//  that is actually running; a copied executable would then be rejected
+//  ("code signature invalid"). The executable is therefore a symlink: the
+//  kernel validates the installer-signed file in its own, untouched bundle.
+//  The test bundle is copied without any change, so its signature holds too.
 //
 
 #import <Foundation/Foundation.h>
@@ -104,9 +109,12 @@ NSString* LCICTRLRunnerPrepareBundle(NSString* hostAppPath, NSString* bundleId, 
     NSString* stampPath = [root stringByAppendingPathComponent:@"bundle.stamp"];
 
     // Rebuild only when the shipped pieces (i.e. LiveContainer itself) changed.
+    // v2: executable linked, not copied. The host path is in the stamp since
+    // the link points into the app bundle, which moves when it is reinstalled.
     NSString* stamp = [@[
-        @"v1",
+        @"v2",
         bundleId,
+        srcApp,
         LCICTRLFileStamp([srcApp stringByAppendingPathComponent:appExec]),
         LCICTRLFileStamp([srcApp stringByAppendingPathComponent:@"Info.plist"]),
         LCICTRLFileStamp([srcApp stringByAppendingPathComponent:@"LCAppInfo.plist"]),
@@ -130,6 +138,15 @@ NSString* LCICTRLRunnerPrepareBundle(NSString* hostAppPath, NSString* bundleId, 
         *errorOut = [NSString stringWithFormat:@"Unable to copy the iCTRL runner: %@", error.localizedDescription];
         return nil;
     }
+    // See the top of this file: the signature of a copy would not match the
+    // Info.plist changed below.
+    NSString* tmpExec = [tmpApp stringByAppendingPathComponent:appExec];
+    [fm removeItemAtPath:tmpExec error:nil];
+    if (![fm createSymbolicLinkAtPath:tmpExec withDestinationPath:[srcApp stringByAppendingPathComponent:appExec] error:&error]) {
+        [fm removeItemAtPath:tmpApp error:nil];
+        *errorOut = [NSString stringWithFormat:@"Unable to link the iCTRL runner: %@", error.localizedDescription];
+        return nil;
+    }
     NSString* tmpTest = [tmpApp stringByAppendingPathComponent:[@"PlugIns" stringByAppendingPathComponent:[testExec stringByAppendingPathExtension:@"xctest"]]];
     [fm createDirectoryAtPath:tmpTest.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
     if (![fm copyItemAtPath:srcTest toPath:tmpTest error:&error]) {
@@ -147,10 +164,10 @@ NSString* LCICTRLRunnerPrepareBundle(NSString* hostAppPath, NSString* bundleId, 
         }
     }
 
-    // The runner and its test bundle share one identifier (iCTRL's own build
-    // aligns them too); here it is the identifier LiveContainer runs under.
-    if (!LCICTRLSetBundleIdentifier([tmpApp stringByAppendingPathComponent:@"Info.plist"], bundleId, errorOut) ||
-        !LCICTRLSetBundleIdentifier([tmpTest stringByAppendingPathComponent:@"Info.plist"], bundleId, errorOut)) {
+    // The runner reports the identifier LiveContainer runs under. Only the
+    // runner bundle's Info.plist changes: its executable is the link above.
+    // The test bundle's Info.plist is covered by the test bundle's signature.
+    if (!LCICTRLSetBundleIdentifier([tmpApp stringByAppendingPathComponent:@"Info.plist"], bundleId, errorOut)) {
         [fm removeItemAtPath:tmpApp error:nil];
         return nil;
     }
