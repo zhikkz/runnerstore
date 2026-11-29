@@ -119,8 +119,19 @@ print("methods:", len(s.get("methods", s.get("rpc_methods", []))))
         section "ictrl://start while the runner runs"
         RUNNER_LOGS=("$DATA"/Documents/iCTRLRunner/Library/Logs/iCTRL/*.log)
         before="$(cat "${RUNNER_LOGS[@]}" 2>/dev/null | wc -l)"
-        xcrun simctl openurl "$UDID" "ictrl://start" || true
+        xcrun simctl openurl "$UDID" "ictrl://start" >/dev/null 2>&1 &
+        OPEN_PID=$!
+        sleep 3
+        # A URL from outside makes the simulator ask "Open in “LiveContainer”?".
+        # The runner answers it itself: a tap on a SpringBoard alert through XCUITest.
+        if python3 "$CLIENT" --host "127.0.0.1:$PORT" call find_and_tap \
+                '{"element_id":"Open","element_type":"button","bundle_id":"com.apple.springboard"}' >"$OUT/tap_open.json" 2>&1; then
+            echo "✅ the runner tapped Open on the system prompt"
+        else
+            echo "ℹ️ no Open button tapped:"; tail -n 3 "$OUT/tap_open.json"
+        fi
         sleep 4
+        kill "$OPEN_PID" 2>/dev/null || true
         new_lines="$(cat "$DATA"/Documents/iCTRLRunner/Library/Logs/iCTRL/*.log 2>/dev/null | tail -n +"$((before + 1))")"
         if grep -q "ictrl://start" <<<"$new_lines"; then
             echo "✅ the runner received ictrl://start:"
