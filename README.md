@@ -1,0 +1,90 @@
+# runnerstore — LiveContainer + SideStore + iCTRL Runner（一个 IPA）
+
+把 [iCTRL](https://github.com/OpenMinis/iCTRL) 的自动化引擎（`iCTRLUITests-Runner`）内置进
+[LiveContainer](https://github.com/LiveContainer/LiveContainer) + SideStore，
+在「我的应用」里加了一个专门的 iCTRL 按钮。原来需要分别安装 LiveContainer+SideStore 和
+`iCTRLUITests-Runner.ipa` 两个包，现在一个就够，免费 Apple ID 的 3 个侧载名额少占一个。
+
+> ⚠️ 尚未在真机上验证。代码在 GitHub Actions 上编译打包，runner 能否在 LiveContainer
+> 进程里正常跑起 XCUITest 需要实机测试，见下方「已知限制」。
+
+## 仓库内容
+
+| 路径 | 内容 |
+|---|---|
+| `LiveContainer/` | LiveContainer 源码，上游 `main@f7965ef`（2026-11-27，即 LiveContainer+SideStore nightly 的构建来源）。`litehook` 子模块已内联。 |
+| `iCTRL/` | iCTRL 源码，上游 `main@bd05371`（2026-11-12，runner 1.98.17），**未改动**，CI 从源码构建。 |
+| `packaging/` | 打包脚本：把 SideStore（LiveContainer 维护的 nightly）和 iCTRL runner 放进 `LiveContainer.app`。 |
+| `.github/workflows/build.yml` | CI：构建 iCTRL、构建 LiveContainer、打包。 |
+
+提交历史：第一个提交是两份上游的原样快照，之后的提交是集成改动，
+`git diff 7cdf839 HEAD -- LiveContainer` 就是对 LiveContainer 的全部修改。
+
+## 构建（GitHub Actions）
+
+推送后自动运行（`xcode-27` runner，Xcode 27.2）：
+
+1. **ictrl**：在 `iCTRL/` 里执行 `make ipa UNSIGNED=1`，从源码构建 runner 和配套 App。
+2. **livecontainer**：`xcodebuild archive` 构建 LiveContainer（与上游 CI 相同）。
+3. **package**：`packaging/package_ipa.sh` 生成：
+   - `LiveContainer+SideStore+iCTRL.ipa` —— 主产物
+   - `LiveContainer+iCTRL.ipa` —— 不带 SideStore 的版本
+   - `iCTRL.ipa` —— iCTRL 配套 App（可选，用于挂载 DDI、管理 runner）
+
+产物在对应 Actions 运行页面的 Artifacts 里。手动运行工作流（Run workflow）并勾选
+`release`，会把这三个 IPA 发布为本仓库的 `nightly` 预发布版，方便在手机上直接下载。
+
+## 使用
+
+1. 像平时安装 LiveContainer+SideStore 一样安装 `LiveContainer+SideStore+iCTRL.ipa`
+   （iLoader / SideStore / AltStore 等均可，安装器会连同内置的 runner 一起签名）。
+2. 打开**开发者模式**（设置 › 隐私与安全性），并**挂载开发者磁盘映像（DDI）**，重启后需重新挂载：
+   StikDebug、iCTRL App 或 Mac 上的 Xcode 均可。StikDebug / `iCTRL.ipa` 也可以作为普通访客
+   App 装进 LiveContainer 里运行（未验证），这样理论上只需要 1 个侧载名额。
+3. 「我的应用」左上角，SideStore 图标旁边的 **iCTRL 按钮** → 查看 DDI 状态 → **启动 iCTRL Runner**。
+   首次启动依次允许：设备密码（启用 UI 自动化）、通知、本地网络。
+4. 之后用法与独立 runner 完全一致：`127.0.0.1:8200`，长按 runner 的通知来批准配对、开关远程访问、停止服务。
+   `ictrl://start?callback=…` 链接（iCTRL App、Minis 等代理使用）同样会启动内置 runner。
+5. **返回 LiveContainer**：runner 运行时点开 LiveContainer 会显示一个说明页，点「返回 LiveContainer」
+   （会停止 runner；配对密钥保留），或在 runner 通知里选 Stop Server。
+
+## 实现方式
+
+- **与内置 SideStore 同一套机制**：runner 的主程序（Xcode 的 XCTRunner 壳）经 `dylibify` 转成 dylib，
+  放在 `Frameworks/iCTRLRunnerApp.framework`；点按钮后 LiveContainer 重启自身，在自己的进程里加载它并调用其
+  `main()`（`selected = builtinICTRLRunner`，见 `LiveContainer/LiveContainer/LCBootstrap.m`）。
+- **签名**：很多签名器不签嵌套的 `.xctest`（iCTRL README 也提到这会导致 runner 一启动就崩），所以测试包和兼容垫片
+  放在 `Frameworks/` 顶层（`iCTRLUITests.framework`、`libXCTCompatShim.dylib`），保证被安装器签名；
+  每次启动前在 `Library/iCTRLRunner/` 下组装成标准 runner 结构（`PlugIns/iCTRLUITests.xctest`），并把两者的
+  bundle id 改成 LiveContainer 实际安装的 id，让 XCTest / testmanagerd / 通知看到的身份与真实进程一致
+  （`LiveContainer/LiveContainer/Tweaks/ICTRLRunnerSupport.m`）。
+- **Info.plist**：LiveContainer 增加 `ictrl` URL scheme、`continuous` 后台模式（XCTRunner 自带的私有模式，
+  runner 靠它在后台常驻）、`_ictrl._tcp` Bonjour 服务（`packaging/plist_edit.py`）。
+- **URL 路由**：runner 运行时 `ictrl://` 直接交给它；其他访客 App 运行时提示切换；LiveContainer 界面收到时直接启动 runner
+  （`LiveContainer/TweakLoader/UIKit+GuestHooks.m`）。
+- **说明页**：runner 本身没有界面，`LiveContainer/TweakLoader/ICTRLRunnerOverlay.m` 在它被打开时显示状态和返回按钮。
+- **数据**：配对密钥、设置、日志在 LiveContainer 的 `Documents/iCTRLRunner/`。
+- **界面**：`LiveContainerSwiftUI/Views/AppList/LCICTRLRunnerView.swift`（按钮对应的页面），
+  `LiveContainerSwiftUI/Models/BuiltInICTRLRunnerAppInfo.swift`；字符串有英文、简体、繁体中文。
+
+## 已知限制
+
+- **未经真机验证。** XCUITest 在 LiveContainer 进程里运行时，testmanagerd 看到的是 LiveContainer 这个 App。
+  它与「从主屏幕点开独立 runner」走的是同一条启动路径，但仍需实测；不行的话请把 LiveContainer 弹出的错误和
+  `Documents/iCTRLRunner/Library/Logs/iCTRL/` 下的日志发回来。
+- **runner 运行期间占用 LiveContainer**：无法同时打开 SideStore 或其他访客 App（runner 必须在 LiveContainer
+  主进程里才能后台常驻，所以没用多任务模式）。用 SideStore 刷新签名前先停止 runner。
+- **`continuous` 后台模式对整个 LiveContainer 生效**，其他访客 App 在后台也可能不再被挂起，耗电可能增加。
+  不需要 iCTRL 时可以继续用上游的 LiveContainer+SideStore。
+- DDI 未挂载时不会启动 runner，而是给出提示。
+
+## 更新上游
+
+用新的上游快照替换 `LiveContainer/` 或 `iCTRL/`，再把 `7cdf839..HEAD` 中 `LiveContainer/` 的改动重新应用上去
+（冲突主要会出现在 `LCBootstrap.m`、`UIKit+GuestHooks.m`、`LCAppListView.swift`）。更新 iCTRL 时同步修改
+`packaging/ictrl/UPSTREAM_COMMIT`。
+
+## 许可
+
+LiveContainer 为 AGPL-3.0（见 `LiveContainer/LICENSE`），iCTRL 为 Apache-2.0（见 `iCTRL/LICENSE`、`iCTRL/NOTICE.md`）。
+本仓库的集成改动沿用 LiveContainer 的 AGPL-3.0。

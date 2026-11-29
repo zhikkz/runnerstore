@@ -124,7 +124,12 @@ struct LCTabView: View {
                 sharedModel.selectedTab = .apps
                 break
             }
-            
+            // built-in iCTRL runner, handled in LCAppListView.handleURL
+            if url.scheme?.lowercased() == "ictrl" {
+                sharedModel.selectedTab = .apps
+                break
+            }
+
             guard let host = url.host?.lowercased() else {
                 return
             }

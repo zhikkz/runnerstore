@@ -73,7 +73,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     @State private var helpPresent = false
     @State private var ictrlRunnerViewPresent = false
-
+    
     @State private var customSortViewPresent = false
     
     @EnvironmentObject private var sharedModel : SharedModel
@@ -248,7 +248,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                             helpPresent = true
                         }
                     }
-
+                    
 
                 }
                 ToolbarItem(placement: .topBarLeading) {
@@ -267,7 +267,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         .accessibilityLabel("iCTRL Runner")
                     }
                 }
-
+                
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("lc.appList.openLink".loc, systemImage: "link", action: {
                         Task { await onOpenWebViewTapped() }
