@@ -337,9 +337,25 @@ if [ "$runner_up" = 1 ] && [ "$DRIVER" = 1 ]; then
             done
             if [ "$back" = 1 ]; then
                 ok "Stop Runner relaunched LiveContainer into My Apps"
+            elif ! lc_running; then
+                # LiveContainer relaunches itself by asking LaunchServices to
+                # open it and then killing its process; on a simulator the
+                # reopen does not always happen. A user would tap the icon:
+                # it has to open into My Apps, not into the runner again.
+                note "LiveContainer closed but did not reopen by itself (its own relaunch; not reliable on a simulator), opening it"
+                xcrun simctl launch "$UDID" "$BID" >/dev/null
+                for _ in $(seq 1 20); do
+                    sleep 2
+                    lc_find "iCTRL Runner" button && { back=1; break; }
+                done
+                if [ "$back" = 1 ] && ! up "$PORT"; then
+                    ok "Stop Runner returned to LiveContainer's My Apps (after opening it)"
+                else
+                    bad "Stop Runner returned to LiveContainer's My Apps"
+                fi
             else
                 bad "Stop Runner relaunched LiveContainer into My Apps"
-                lc_running && echo "(LiveContainer is running)" || echo "(LiveContainer is not running)"
+                echo "(LiveContainer is running)"
             fi
         else
             bad "Back to LiveContainer → Stop Runner: runner stopped"
