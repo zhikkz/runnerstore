@@ -13,7 +13,7 @@
 | 路径 | 内容 |
 |---|---|
 | `LiveContainer/` | LiveContainer 源码，上游 `main@f7965ef`（2026-11-27，即 LiveContainer+SideStore nightly 的构建来源）。`litehook` 子模块已内联。 |
-| `iCTRL/` | iCTRL 源码，上游 `main@bd05371`（2026-11-12，runner 1.98.17），**未改动**，CI 从源码构建。 |
+| `iCTRL/` | iCTRL 源码，上游 `main@bd05371`（2026-11-12，runner 1.98.17），仓库里**未改动**，CI 从源码构建；构建前只打一处补丁（`packaging/patch_ictrl.sh`，见下）。 |
 | `packaging/` | 打包脚本：把 SideStore（LiveContainer 维护的 nightly）和 iCTRL runner 放进 `LiveContainer.app`；IPA 校验与模拟器冒烟测试。 |
 | `.github/workflows/build.yml` | CI：构建 iCTRL、构建 LiveContainer、打包、校验、模拟器实测。 |
 
@@ -45,7 +45,7 @@
    StikDebug、iCTRL App 或 Mac 上的 Xcode 均可。StikDebug / `iCTRL.ipa` 也可以作为普通访客
    App 装进 LiveContainer 里运行（未验证），这样理论上只需要 1 个侧载名额。
 3. 「我的应用」左上角，SideStore 图标旁边的 **iCTRL 按钮** → 查看 DDI 状态 → **启动 iCTRL Runner**。
-   首次启动时 LiveContainer 会先询问**通知**权限（runner 要等这个问题有了答案才启动服务），然后切换到 runner。
+   首次启动时 LiveContainer 会先询问**通知**权限（runner 靠通知来批准配对、开关远程访问，请允许），然后切换到 runner。
    **runner 没有界面，启动后 LiveContainer 会自动回到主屏幕，这是正常的**：它在后台运行，出现「🟢 iCTRL 服务已就绪」
    通知就说明成功了；之后按提示输入设备密码（启用 UI 自动化）、允许本地网络。再打开 LiveContainer 会看到
    「iCTRL Runner 正在运行」页面。
@@ -73,6 +73,9 @@
   （`LiveContainer/TweakLoader/UIKit+GuestHooks.m`）。
 - **说明页**：runner 本身没有界面，`LiveContainer/TweakLoader/ICTRLRunnerOverlay.m` 在它被打开时显示状态和返回按钮。
 - **数据**：配对密钥、设置、日志在 LiveContainer 的 `Documents/iCTRLRunner/`。
+- **对 iCTRL 的唯一改动**（`packaging/patch_ictrl.sh`，构建时打补丁）：runner 启动时等待通知授权的答复，原版没有时限；
+  iOS 只在 App 处于前台时才会弹出这个询问，而 runner 一启动就退到后台，首次启动可能一直卡住、什么也不显示。
+  内置版最多等 10 秒，之后无论是否答复都启动服务（LiveContainer 在切换到 runner 之前已经先问过一次）。
 - **界面**：`LiveContainerSwiftUI/Views/AppList/LCICTRLRunnerView.swift`（按钮对应的页面），
   `LiveContainerSwiftUI/Models/BuiltInICTRLRunnerAppInfo.swift`；字符串有英文、简体、繁体中文。
 - **IPA 内的 bundle id**：iCTRL 的构建让 `.xctest` 与 runner 用同一个 bundle id，拆成 `Frameworks/` 下两个独立
@@ -98,8 +101,7 @@
   4. **iCTRL 按钮**：点「我的应用」里的 iCTRL 按钮 → 弹出 iCTRL 页面 →「启动 iCTRL Runner」，LiveContainer 重启进入 runner，
      第 1 步配对的密钥仍然有效（不用重新配对）。
 
-  任何一项失败 CI 都会标红。（测试构建里把 iCTRL 等待通知授权的那一处改为最多等 10 秒，因为 CI 上没人点
-  「允许」；发布的 IPA 不改 iCTRL。）
+  任何一项失败 CI 都会标红。
 
 模拟器覆盖不到的：安装器签名、真机的 DDI（模拟器自带 XCTest，所以页面上 DDI 显示「未挂载」是正常的）、
 解锁密码提示（启用 UI 自动化）、真机上的后台存活策略。

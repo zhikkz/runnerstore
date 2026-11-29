@@ -123,18 +123,70 @@ extension LCUtils {
     /// runs in LiveContainer's own process (never multitask): it has to keep
     /// running in the background while it drives other apps.
     static func openICTRLRunner(delegate: LCAppModelDelegate? = nil, urlStr: String? = nil) async throws {
-        // The runner does not start its server until the notification question
-        // is answered, and iOS only asks while the app is in front, which the
-        // runner never is: it goes to the background as soon as it launches.
-        // It runs as this app, so ask here, while LiveContainer is on screen.
-        let center = UNUserNotificationCenter.current()
-        if await center.notificationSettings().authorizationStatus == .notDetermined {
-            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
-        }
+        await askForNotificationsBeforeRunner()
         let runnerApp = LCAppModel(appInfo: BuiltInICTRLRunnerAppInfo.shared, delegate: delegate)
         try await runnerApp.runApp(multitask: false,
                                    containerFolderName: BuiltInICTRLRunnerAppInfo.containerFolderName,
                                    bundleIdOverride: BuiltInICTRLRunnerAppInfo.launchName,
                                    urlStr: urlStr)
+    }
+}
+
+extension LCUtils {
+    /// The runner's notifications are how it is controlled (pairing approval,
+    /// remote access, Stop Server), and iOS only asks for them while the app is
+    /// in front, which the runner never is: it goes to the background as soon as
+    /// it launches. It runs as LiveContainer, so ask here, while LiveContainer is
+    /// on screen, if nobody has answered yet.
+    ///
+    /// Returns once the question is answered, or after a few seconds if iOS does
+    /// not put it on screen at all (it holds a question back while an earlier
+    /// one, e.g. from a previous runner start, is unanswered). The runner then
+    /// asks again itself and starts anyway.
+    static func askForNotificationsBeforeRunner() async {
+        let center = UNUserNotificationCenter.current()
+        guard await center.notificationSettings().authorizationStatus == .notDetermined else {
+            return
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async {
+                let wait = NotificationQuestionWait(continuation)
+                center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+                    DispatchQueue.main.async { wait.finish() }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    if !wait.questionShown {
+                        wait.finish()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Main thread only.
+private final class NotificationQuestionWait {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var observer: NSObjectProtocol?
+    private(set) var questionShown = false
+
+    init(_ continuation: CheckedContinuation<Void, Never>) {
+        self.continuation = continuation
+        // the system question covers LiveContainer, which makes it inactive
+        observer = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.questionShown = true
+        }
+    }
+
+    func finish() {
+        guard let continuation else {
+            return
+        }
+        self.continuation = nil
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observer = nil
+        continuation.resume()
     }
 }
